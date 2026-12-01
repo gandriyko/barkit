@@ -232,6 +232,8 @@ final class DictationManager {
             .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
+            // Whisper closes every recording with a period. "?", "!" and "..." stay.
+            .replacingOccurrences(of: "(?<!\\.)\\.$", with: "", options: .regularExpression)
         logger.notice("curl exited \(process.terminationStatus), \(chunk.count) bytes in, \(cleaned.count) characters out")
         if process.terminationStatus != 0 { return ("", "Transcription failed: " + Self.tail(error + text)) }
         return (cleaned, nil)
