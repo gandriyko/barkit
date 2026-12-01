@@ -175,7 +175,3 @@ docs/menu-icons/   Menu icon images for this README
 The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-server` (through `curl` on a Unix socket).
 
 **App icon.** The source is `BarKit/AppIcon.svg`. After editing it, run `./Scripts/make-icon.sh` to regenerate `BarKit.icns` and `AppIcon-source.png`.
-
-## Migrating from InputPin
-
-On first launch BarKit copies the pin setting and saved device from the legacy `com.inputpin.app` preferences and leaves the old ones unchanged. If InputPin was a login item, disable it and turn on **Launch at Login** in BarKit so the two apps don't start together.

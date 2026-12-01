@@ -5,34 +5,15 @@ final class Settings {
         static let pinEnabled = "pinEnabled"
         static let pinnedDeviceUID = "pinnedDeviceUID"
         static let pinnedDeviceName = "pinnedDeviceName"
-        static let didMigrateInputPinSettings = "didMigrateInputPinSettings"
         static let keepDisplayAwake = "keepDisplayAwake"
         static let keepAwakeOnPower = "keepAwakeOnPower"
         static let dictationEnabled = "dictationEnabled"
     }
 
-    private static let legacyBundleIdentifier = "com.inputpin.app"
-
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        migrateInputPinSettingsIfNeeded()
-    }
-
-    private func migrateInputPinSettingsIfNeeded() {
-        guard !defaults.bool(forKey: Key.didMigrateInputPinSettings) else { return }
-
-        if let legacyDefaults = UserDefaults(suiteName: Self.legacyBundleIdentifier) {
-            for key in [Key.pinEnabled, Key.pinnedDeviceUID, Key.pinnedDeviceName]
-                where defaults.object(forKey: key) == nil {
-                if let legacyValue = legacyDefaults.object(forKey: key) {
-                    defaults.set(legacyValue, forKey: key)
-                }
-            }
-        }
-
-        defaults.set(true, forKey: Key.didMigrateInputPinSettings)
     }
 
     var pinEnabled: Bool {
