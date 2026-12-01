@@ -90,24 +90,75 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 
 ## Dictation setup
 
-Dictation runs everything locally and needs:
+Dictation runs everything on this Mac, offline. It needs four things:
 
-```zsh
-brew install ffmpeg whisper-cpp
-curl -L --create-dirs -o ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
-curl -fL --create-dirs -o ~/.local/share/whisper-cpp/vad/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
-```
+| What | Where BarKit looks | Size |
+|---|---|---|
+| `ffmpeg` (records the microphone) | `PATH`, `/opt/homebrew/bin`, `/usr/local/bin` | Homebrew |
+| `whisper-cli` from `whisper-cpp` (speech to text) | same | Homebrew |
+| Whisper model `ggml-large-v3-turbo.bin` | `~/.local/share/whisper-cpp/` (any other `ggml-*.bin` there also works) | 1.6 GB |
+| [Silero VAD](https://github.com/snakers4/silero-vad) model `ggml-silero-v6.2.0.bin` (voice activity detection: cuts silence and pauses before Whisper, so a recording without speech types nothing) | `~/.local/share/whisper-cpp/vad/` | under 1 MB |
 
-When you turn Dictation on, macOS asks for microphone access. Also enable BarKit in **System Settings → Privacy & Security → Accessibility**: BarKit needs it to type the text. Without it, BarKit copies the text to the clipboard instead.
+### Install (an AI agent can run these steps as is)
 
-macOS ties both permissions to the app signature. The ad-hoc signature changes on every build, so the permissions reset after each rebuild. To keep them, create a signing certificate once (no Apple ID needed):
+Every step is safe to run again: it skips what is already in place.
 
-1. Open Keychain Access → Certificate Assistant → Create a Certificate.
-2. Keep the suggested Name (your account name), set Certificate Type: Code Signing, then Create.
+1. Install the programs. No `brew`? Install Homebrew first from https://brew.sh
 
-`Scripts/build.sh` signs with the certificate named after your account (`$USER`) when it exists. Set `BARKIT_SIGN_IDENTITY` to use another name.
+   ```zsh
+   brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+   brew list whisper-cpp >/dev/null 2>&1 || brew install whisper-cpp
+   ```
 
-On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on.
+2. Download the Whisper model (1.6 GB, a few minutes):
+
+   ```zsh
+   test -s ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin || curl -fL --create-dirs \
+     -o ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin \
+     https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+   ```
+
+3. Download the speech detection model:
+
+   ```zsh
+   test -s ~/.local/share/whisper-cpp/vad/ggml-silero-v6.2.0.bin || curl -fL --create-dirs \
+     -o ~/.local/share/whisper-cpp/vad/ggml-silero-v6.2.0.bin \
+     https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+   ```
+
+4. Check the whole pipeline without a microphone. macOS `say` makes a test phrase:
+
+   ```zsh
+   t=$(mktemp -d) && say -o "$t/check.aiff" "Testing BarKit dictation" \
+     && ffmpeg -loglevel error -y -i "$t/check.aiff" -ar 16000 -ac 1 "$t/check.wav" \
+     && whisper-cli --vad --vad-model ~/.local/share/whisper-cpp/vad/ggml-silero-v6.2.0.bin \
+          -m ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin -l en -nt -np -f "$t/check.wav" 2>/dev/null
+   ```
+
+   Expected output: ` Testing bar kit dictation.` (spelling may differ). Empty output or an error means a step above failed.
+
+5. Build and install BarKit: `./Scripts/install.sh`
+
+### Steps only a person can do
+
+An agent can't click through these macOS dialogs. Ask the user to:
+
+1. Create a signing certificate once (no Apple ID needed). It keeps the permissions below across rebuilds:
+   1. Open Keychain Access. In the menu bar, choose **Keychain Access → Certificate Assistant → Create a Certificate…**
+   2. Keep the suggested Name (the account name), keep Identity Type **Self Signed Root**, set Certificate Type **Code Signing**.
+   3. Click **Create**, then **Continue**, then **Done**.
+   4. Rebuild: `./Scripts/install.sh`
+2. Open the BarKit menu and turn on **Dictation (F5)**.
+3. Allow microphone access in the dialog.
+4. Turn BarKit on in **System Settings → Privacy & Security → Accessibility**. BarKit needs it to type the text. Without it, BarKit copies the text to the clipboard instead.
+
+To check the certificate from a terminal: `security find-identity -p codesigning` lists it (the `CSSMERR_TP_NOT_TRUSTED` note is expected and harmless). `Scripts/build.sh` signs with the certificate named after the account (`$USER`) and prints a warning when it is missing. Set `BARKIT_SIGN_IDENTITY` to use another name. Without the certificate the build is signed ad-hoc, its signature changes on every build, and macOS resets both permissions.
+
+### Notes
+
+- The language is Ukrainian (`-l uk`) with a prompt that keeps English technical terms. Both are constants in `BarKit/DictationManager.swift`.
+- On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on.
+- Dictation does nothing: open the BarKit menu. The problem shows next to **Dictation (F5)**. Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "Dictation"'`
 
 ## Development
 
