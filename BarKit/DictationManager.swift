@@ -61,6 +61,25 @@ final class DictationManager {
         updateHotKey()
     }
 
+    /// Names of the permissions dictation still needs, empty when all are granted.
+    var missingPermissions: [String] {
+        var missing: [String] = []
+        if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized { missing.append("Microphone") }
+        if !AXIsProcessTrusted() { missing.append("Accessibility") }
+        return missing
+    }
+
+    /// Opens the Privacy & Security pane for a name from `missingPermissions`.
+    func openSettings(for permission: String) {
+        // macOS lists an app under Microphone only after it has asked once, so ask first.
+        if permission == "Microphone", AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            return
+        }
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(permission)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     /// Asks for both permissions when dictation is turned on, so the first recording doesn't stop on a dialog.
     private func requestPermissions() {
         AVCaptureDevice.requestAccess(for: .audio) { _ in }

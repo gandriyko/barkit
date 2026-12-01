@@ -85,7 +85,7 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
 - A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
-- **Dictation**: press <kbd>F5</kbd> to start recording and <kbd>F5</kbd> again to stop. BarKit types the text into the frontmost app as key events about a second after the second <kbd>F5</kbd>: the model loads while you speak. The clipboard stays untouched. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item.
+- **Dictation**: press <kbd>F5</kbd> to start recording and <kbd>F5</kbd> again to stop. BarKit types the text into the frontmost app as key events about a second after the second <kbd>F5</kbd>: the model loads while you speak. The clipboard stays untouched. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item. While Dictation is on and Microphone or Accessibility is not allowed, the item shows a yellow warning icon and names the missing permission, and an item below it opens that permission's settings.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
 
 ## Dictation setup

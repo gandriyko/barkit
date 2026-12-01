@@ -9,6 +9,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
     private let dictationManager = DictationManager(settings: Settings())
     private let dictationItem = NSMenuItem(title: "Dictation (F5)", action: #selector(toggleDictation), keyEquivalent: "")
+    /// Shown under the dictation item, one for each missing permission.
+    private let permissionItems = ["Microphone", "Accessibility"].map { name in
+        let item = NSMenuItem(title: "Open \(name) Settings…", action: #selector(openPermissionSettings), keyEquivalent: "")
+        item.representedObject = name
+        item.indentationLevel = 1
+        item.isHidden = true
+        return item
+    }
     private let statusItem: NSStatusItem
     private let logger = Logger(subsystem: "com.barkit.app", category: "StatusBar")
     private let menu = NSMenu()
@@ -149,6 +157,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         dictationItem.target = self
         menu.addItem(dictationItem)
+        for item in permissionItems {
+            item.target = self
+            item.image = Self.symbol("gearshape", item.title)
+            menu.addItem(item)
+        }
         updateDictationItem()
 
         menu.addItem(.separator())
@@ -442,6 +455,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         updateLaunchAtLoginItem()
         updateKeepAwakeMenu()
+        updateDictationItem()
         audioManager.refresh()
         displayManager.refresh()
     }
@@ -467,7 +481,23 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func updateDictationItem() {
         dictationItem.state = dictationManager.isEnabled ? .on : .off
-        dictationItem.title = dictationManager.message.map { "Dictation (F5) — \($0)" } ?? "Dictation (F5)"
+        // A missing permission outranks the last message: nothing works fully until it is granted.
+        let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
+        let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
+        dictationItem.title = problem.map { "Dictation (F5) — \($0)" } ?? "Dictation (F5)"
+        dictationItem.toolTip = missing.isEmpty ? nil : "System Settings → Privacy & Security → " + missing.joined(separator: ", ")
+        dictationItem.image = missing.isEmpty
+            ? Self.symbol("waveform.and.mic", "Dictation")
+            : Self.symbol("exclamationmark.triangle.fill", "Permission missing")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.black, .systemYellow]))
+        for item in permissionItems {
+            item.isHidden = !missing.contains(item.representedObject as? String ?? "")
+        }
+    }
+
+    @objc private func openPermissionSettings(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        dictationManager.openSettings(for: name)
     }
 
     @objc private func toggleDictation() {
