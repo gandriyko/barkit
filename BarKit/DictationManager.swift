@@ -4,15 +4,20 @@ import Carbon.HIToolbox
 import OSLog
 
 /// Global dictation: F5 starts recording, F5 again transcribes the speech locally with whisper.cpp
-/// and types the text into the frontmost app. ffmpeg, whisper-cli and the models come from Homebrew and
+/// and types the text into the frontmost app. ffmpeg, whisper.cpp and the models come from Homebrew and
 /// ~/.local/share/whisper-cpp, the same setup as Herdr's status-copy dictation.
+/// ponytail: whole recording at the end. Streaming chunks while speaking was tried and dropped: Whisper
+/// loses and garbles words on short pieces, and pauses inside words ("текст", "п'ять") cut them.
 final class DictationManager {
     enum Phase { case idle, recording, transcribing }
 
     private static let hotKeyCode = UInt32(kVK_F5)
-    private static let maxSeconds = 60
+    /// A safety cap for a forgotten recording.
+    private static let maxSeconds = 300
     private static let modelDir = NSHomeDirectory() + "/.local/share/whisper-cpp"
     private static let vadModel = modelDir + "/vad/ggml-silero-v6.2.0.bin"
+    /// whisper-server listens here while a recording is in work. A Unix socket path is at most 104 bytes.
+    private static let socket = NSTemporaryDirectory() + "barkit-whisper.sock"
     /// Apps started from Finder have a short PATH: add Homebrew's folders.
     private static let shellPath = "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; "
     /// Copy of VOICE_PROMPT in herdr-app lib/voice.js: Ukrainian with English terms and spoken numbers.
@@ -22,7 +27,10 @@ final class DictationManager {
     private let logger = Logger(subsystem: "com.barkit.app", category: "Dictation")
     private var hotKey: EventHotKeyRef?
     private var recorder: Process?
-    private var wavPath = ""
+    /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
+    private var server: Process?
+    /// Main thread only: the recorded 16 kHz mono 16-bit audio.
+    private var pcm = Data()
 
     private(set) var phase = Phase.idle
     /// The last problem to show in the menu, cleared by the next recording.
@@ -86,86 +94,141 @@ final class DictationManager {
         onStateChange?()
     }
 
+    /// Records the microphone as raw 16 kHz mono PCM into memory and starts whisper-server meanwhile.
     private func record() {
-        wavPath = NSTemporaryDirectory() + "barkit-dictation-\(UUID().uuidString).wav"
+        if let problem = startServer() { return set(.idle, message: problem) }
         // `exec` replaces sh with ffmpeg, so interrupt() reaches ffmpeg itself.
         let process = Self.shell(
-            "exec ffmpeg -nostdin -hide_banner -loglevel error -y -f avfoundation -i :default -t \(Self.maxSeconds) -ar 16000 -ac 1 \"$1\"",
-            [wavPath]
-        )
-        let errors = Pipe()
-        process.standardError = errors
-        process.terminationHandler = { [weak self] process in
-            let output = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.recorder = nil
-                let size = (try? FileManager.default.attributesOfItem(atPath: self.wavPath)[.size] as? Int) ?? -1
-                self.logger.notice("ffmpeg exited \(process.terminationStatus), wav \(size) bytes, stderr: \(Self.tail(output), privacy: .public)")
-                // ffmpeg exits with 255 after SIGINT and with 0 when it reaches the time limit.
-                if [0, 255].contains(process.terminationStatus), FileManager.default.fileExists(atPath: self.wavPath) {
-                    self.transcribe()
-                } else {
-                    self.set(.idle, message: "Recording failed: " + Self.tail(output))
-                }
-            }
-        }
-        do {
-            try process.run()
-            recorder = process
-            set(.recording)
-        } catch {
-            set(.idle, message: "ffmpeg not found: brew install ffmpeg")
-        }
-    }
-
-    private func transcribe() {
-        guard let model = Self.whisperModel() else {
-            return set(.idle, message: "No Whisper model in ~/.local/share/whisper-cpp")
-        }
-        let process = Self.shell(
-            "exec whisper-cli --vad --vad-model \"$1\" -m \"$2\" -l uk -nt -np --prompt \"$3\" -f \"$4\"",
-            [Self.vadModel, model, Self.prompt, wavPath]
+            "exec ffmpeg -nostdin -hide_banner -loglevel error -f avfoundation -i :default -t \(Self.maxSeconds) -ar 16000 -ac 1 -f s16le -",
+            []
         )
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
         process.standardError = errors
         do { try process.run() } catch {
-            return set(.idle, message: "whisper-cli not found: brew install whisper-cpp")
+            stopServer()
+            return set(.idle, message: "ffmpeg not found: brew install ffmpeg")
+        }
+        recorder = process
+        pcm = Data()
+        set(.recording)
+        DispatchQueue.global().async {
+            // Each read goes to main in order, so the end of the recording arrives after its last bytes.
+            while true {
+                let data = output.fileHandleForReading.availableData
+                if data.isEmpty { break }
+                DispatchQueue.main.async { self.pcm.append(data) }
+            }
+            process.waitUntilExit()
+            let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            DispatchQueue.main.async { self.recordingEnded(process.terminationStatus, error) }
+        }
+    }
+
+    private func recordingEnded(_ status: Int32, _ error: String) {
+        recorder = nil
+        logger.notice("ffmpeg exited \(status), \(self.pcm.count) bytes, stderr: \(Self.tail(error), privacy: .public)")
+        // ffmpeg exits with 255 after SIGINT and with 0 when it reaches the time limit.
+        guard [0, 255].contains(status), !pcm.isEmpty else {
+            stopServer()
+            return set(.idle, message: "Recording failed: " + Self.tail(error))
         }
         set(.transcribing)
-        let wav = wavPath
+        let audio = pcm, server = self.server
+        pcm = Data()
         DispatchQueue.global().async {
-            // Read both pipes before waiting: a full pipe would block whisper-cli.
-            let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            process.waitUntilExit()
-            try? FileManager.default.removeItem(atPath: wav)
-            let cleaned = text
-                .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                .trimmingCharacters(in: .whitespaces)
+            let (text, error) = self.transcribe(audio, server)
             DispatchQueue.main.async {
-                self.logger.notice("whisper-cli exited \(process.terminationStatus), \(cleaned.count) characters, AX trusted: \(AXIsProcessTrusted())")
-                if process.terminationStatus != 0 {
-                    self.set(.idle, message: "Transcription failed: " + Self.tail(error))
-                } else if cleaned.isEmpty {
-                    self.set(.idle, message: "No speech heard")
-                } else {
-                    self.set(.idle, message: self.type(cleaned))
+                self.stopServer()
+                if let error { return self.set(.idle, message: error) }
+                if text.isEmpty { return self.set(.idle, message: "No speech heard") }
+                guard AXIsProcessTrusted() else {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    return self.set(.idle, message: "Copied. Allow Accessibility for BarKit to type")
                 }
+                self.type(text)
+                self.set(.idle)
             }
         }
     }
 
-    /// Types the text into the frontmost app as Unicode key events: the clipboard stays untouched and the
-    /// keyboard layout doesn't matter. Returns a problem for the menu, or nil.
-    private func type(_ text: String) -> String? {
-        guard AXIsProcessTrusted() else {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            return "Copied. Allow Accessibility for BarKit to type"
+    /// Starts whisper-server with the model; it loads while the user speaks. Returns a problem or nil.
+    private func startServer() -> String? {
+        guard let model = Self.whisperModel() else { return "No Whisper model in ~/.local/share/whisper-cpp" }
+        try? FileManager.default.removeItem(atPath: Self.socket)
+        let process = Self.shell(
+            "exec whisper-server --host \"$1\" --vad --vad-model \"$2\" -m \"$3\" -l uk -nt",
+            [Self.socket, Self.vadModel, model]
+        )
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return "Cannot start whisper-server: \(error.localizedDescription)" }
+        server = process
+        return nil
+    }
+
+    private func stopServer() {
+        server?.terminate()
+        server = nil
+        try? FileManager.default.removeItem(atPath: Self.socket)
+    }
+
+    /// Sends the recording to whisper-server and waits for the text. Runs off the main thread.
+    private func transcribe(_ chunk: Data, _ server: Process?) -> (text: String, error: String?) {
+        // The server opens its socket after it loads the model.
+        let deadline = Date().addingTimeInterval(30)
+        while !FileManager.default.fileExists(atPath: Self.socket) {
+            guard let server, server.isRunning, Date() < deadline else {
+                let status = server.map { $0.isRunning ? -1 : $0.terminationStatus } ?? -1
+                return ("", status == 127 ? "whisper-server not found: brew install whisper-cpp" : "whisper-server didn't start (\(status))")
+            }
+            Thread.sleep(forTimeInterval: 0.05)
         }
+        let wav = NSTemporaryDirectory() + "barkit-dictation-\(UUID().uuidString).wav"
+        defer { try? FileManager.default.removeItem(atPath: wav) }
+        guard FileManager.default.createFile(atPath: wav, contents: Self.wav(chunk)) else {
+            return ("", "Cannot write \(wav)")
+        }
+        let process = Self.shell(
+            "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=text --form-string \"prompt=$3\"",
+            [Self.socket, wav, Self.prompt]
+        )
+        let output = Pipe(), errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        do { try process.run() } catch {
+            return ("", "Cannot run curl: \(error.localizedDescription)")
+        }
+        // Read both pipes before waiting: a full pipe would block curl.
+        let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        process.waitUntilExit()
+        let cleaned = text
+            .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        logger.notice("curl exited \(process.terminationStatus), \(chunk.count) bytes in, \(cleaned.count) characters out")
+        if process.terminationStatus != 0 { return ("", "Transcription failed: " + Self.tail(error + text)) }
+        return (cleaned, nil)
+    }
+
+    /// A 44-byte WAV header for 16 kHz mono 16-bit PCM.
+    private static func wav(_ pcm: Data) -> Data {
+        var data = Data()
+        func text(_ value: String) { data.append(contentsOf: Array(value.utf8)) }
+        func int(_ value: Int, _ bytes: Int) { for i in 0..<bytes { data.append(UInt8((value >> (8 * i)) & 0xFF)) } }
+        text("RIFF"); int(36 + pcm.count, 4); text("WAVE")
+        text("fmt "); int(16, 4); int(1, 2); int(1, 2); int(16000, 4); int(32000, 4); int(2, 2); int(16, 2)
+        text("data"); int(pcm.count, 4)
+        return data + pcm
+    }
+
+    /// Types the text into the frontmost app as Unicode key events: the clipboard stays untouched and the
+    /// keyboard layout doesn't matter.
+    private func type(_ text: String) {
+        // An event without a Unicode string types its virtual key 0: "a" ("ф" in a Ukrainian layout).
+        guard !text.isEmpty else { return }
         let source = CGEventSource(stateID: .hidSystemState)
         // One event carries at most 20 UTF-16 units; whole characters keep surrogate pairs together.
         var chunks = [""]
@@ -182,7 +245,6 @@ final class DictationManager {
                 event?.post(tap: .cghidEventTap)
             }
         }
-        return nil
     }
 
     private static func whisperModel() -> String? {
@@ -207,6 +269,7 @@ final class DictationManager {
 
     deinit {
         recorder?.interrupt()
+        server?.terminate()
         if let hotKey { UnregisterEventHotKey(hotKey) }
     }
 }

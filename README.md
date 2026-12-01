@@ -85,7 +85,7 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
 - A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
-- **Dictation**: press <kbd>F5</kbd> to start recording and <kbd>F5</kbd> again to stop. BarKit types the text into the frontmost app as key events, so the clipboard stays untouched. Recording stops by itself after 60 seconds. Problems (no speech, missing tools) show next to the menu item.
+- **Dictation**: press <kbd>F5</kbd> to start recording and <kbd>F5</kbd> again to stop. BarKit types the text into the frontmost app as key events about a second after the second <kbd>F5</kbd>: the model loads while you speak. The clipboard stays untouched. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
 
 ## Dictation setup
@@ -95,7 +95,7 @@ Dictation runs everything on this Mac, offline. It needs four things:
 | What | Where BarKit looks | Size |
 |---|---|---|
 | `ffmpeg` (records the microphone) | `PATH`, `/opt/homebrew/bin`, `/usr/local/bin` | Homebrew |
-| `whisper-cli` from `whisper-cpp` (speech to text) | same | Homebrew |
+| `whisper-server` and `whisper-cli` from `whisper-cpp` (speech to text) | same | Homebrew |
 | Whisper model `ggml-large-v3-turbo.bin` | `~/.local/share/whisper-cpp/` (any other `ggml-*.bin` there also works) | 1.6 GB |
 | [Silero VAD](https://github.com/snakers4/silero-vad) model `ggml-silero-v6.2.0.bin` (voice activity detection: cuts silence and pauses before Whisper, so a recording without speech types nothing) | `~/.local/share/whisper-cpp/vad/` | under 1 MB |
 
@@ -172,7 +172,7 @@ Scripts/
 docs/menu-icons/   Menu icon images for this README
 ```
 
-The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-cli`.
+The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-server` (through `curl` on a Unix socket).
 
 **App icon.** The source is `BarKit/AppIcon.svg`. After editing it, run `./Scripts/make-icon.sh` to regenerate `BarKit.icns` and `AppIcon-source.png`.
 
