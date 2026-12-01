@@ -31,6 +31,8 @@ final class DictationManager {
     private var server: Process?
     /// "uk" or "en", taken from the keyboard layout when the recording starts.
     private var language = "uk"
+    /// Set when dictation is turned off during a recording or a transcription: the text is thrown away.
+    private var cancelled = false
     /// Main thread only: the recorded 16 kHz mono 16-bit audio.
     private var pcm = Data()
 
@@ -43,7 +45,7 @@ final class DictationManager {
         get { settings.dictationEnabled }
         set {
             settings.dictationEnabled = newValue
-            if newValue { requestPermissions() }
+            if newValue { requestPermissions() } else { cancel() }
             updateHotKey()
         }
     }
@@ -99,6 +101,13 @@ final class DictationManager {
         }
     }
 
+    /// Stops the current recording or transcription without typing anything.
+    private func cancel() {
+        guard phase != .idle else { return }
+        cancelled = true
+        recorder?.interrupt() // recordingEnded sees the flag and drops the audio
+    }
+
     private func toggle() {
         switch phase {
         case .idle: record()
@@ -150,6 +159,12 @@ final class DictationManager {
 
     private func recordingEnded(_ status: Int32, _ error: String) {
         recorder = nil
+        if cancelled {
+            cancelled = false
+            pcm = Data()
+            stopServer()
+            return set(.idle)
+        }
         logger.notice("ffmpeg exited \(status), \(self.pcm.count) bytes, stderr: \(Self.tail(error), privacy: .public)")
         // ffmpeg exits with 255 after SIGINT and with 0 when it reaches the time limit.
         guard [0, 255].contains(status), !pcm.isEmpty else {
@@ -163,6 +178,10 @@ final class DictationManager {
             let (text, error) = self.transcribe(audio, server)
             DispatchQueue.main.async {
                 self.stopServer()
+                if self.cancelled {
+                    self.cancelled = false
+                    return self.set(.idle)
+                }
                 if let error { return self.set(.idle, message: error) }
                 if text.isEmpty { return self.set(.idle, message: "No speech heard") }
                 guard AXIsProcessTrusted() else {
