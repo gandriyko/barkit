@@ -17,12 +17,11 @@ final class LoginItemManager {
         switch service.status {
         case .enabled:
             return .enabled
-        case .notRegistered:
+        // .notFound is also what an app that never registered can report: let register() try.
+        case .notRegistered, .notFound:
             return .disabled
         case .requiresApproval:
             return .requiresApproval
-        case .notFound:
-            return .unavailable
         @unknown default:
             return .unavailable
         }
