@@ -16,6 +16,7 @@ for required_file in \
     "$source_dir/AppDelegate.swift" \
     "$source_dir/AudioDevice.swift" \
     "$source_dir/AudioManager.swift" \
+    "$source_dir/DictationManager.swift" \
     "$source_dir/DisplayDevice.swift" \
     "$source_dir/DisplayManager.swift" \
     "$source_dir/Bridging-Header.h" \
@@ -42,6 +43,7 @@ sources=(
     "$source_dir/AppDelegate.swift"
     "$source_dir/AudioDevice.swift"
     "$source_dir/AudioManager.swift"
+    "$source_dir/DictationManager.swift"
     "$source_dir/DisplayDevice.swift"
     "$source_dir/DisplayManager.swift"
     "$source_dir/LoginItemManager.swift"
@@ -66,6 +68,8 @@ compile_architecture() {
         "${sources[@]}" \
         -o "$binary_path" \
         -framework AppKit \
+        -framework AVFoundation \
+        -framework Carbon \
         -framework CoreAudio \
         -framework CoreGraphics \
         -framework IOKit \
@@ -96,7 +100,17 @@ cp "$source_dir/BarKit.icns" "$app_path/Contents/Resources/BarKit.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundlePackageType APPL" "$app_path/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 13.0" "$app_path/Contents/Info.plist"
 
-/usr/bin/codesign --force --sign - --timestamp=none "$app_path"
+# Dictation needs the Microphone and Accessibility permissions. macOS ties them to the signature, and an
+# ad-hoc signature changes on every build, so the permissions reset. A self-signed "Code Signing"
+# certificate from Keychain Access (no Apple ID needed) keeps them across rebuilds. Its default name there
+# is the account name, so the script looks for that.
+sign_identity="${BARKIT_SIGN_IDENTITY:-$USER}"
+if security find-certificate -c "$sign_identity" >/dev/null 2>&1; then
+    /usr/bin/codesign --force --sign "$sign_identity" --timestamp=none "$app_path"
+else
+    print -u2 "No \"$sign_identity\" certificate: signing ad-hoc, dictation permissions reset on every build"
+    /usr/bin/codesign --force --sign - --timestamp=none "$app_path"
+fi
 
 printf 'Built universal app: %s\n' "$app_path"
 printf 'Run it with: open "%s"\n' "$app_path"

@@ -7,6 +7,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let displayManager: DisplayManager
     private let loginItemManager: LoginItemManager
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
+    private let dictationManager = DictationManager(settings: Settings())
+    private let dictationItem = NSMenuItem(title: "Dictation (F5)", action: #selector(toggleDictation), keyEquivalent: "")
     private let statusItem: NSStatusItem
     private let logger = Logger(subsystem: "com.barkit.app", category: "StatusBar")
     private let menu = NSMenu()
@@ -75,6 +77,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             self?.updateKeepAwakeMenu()
             self?.updateStatusIcon()
         }
+        dictationManager.onStateChange = { [weak self] in
+            self?.updateDictationItem()
+            self?.updateStatusIcon()
+        }
     }
 
     private static func symbol(_ name: String, _ description: String) -> NSImage? {
@@ -94,6 +100,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             (keepAwakeUntilOffItem, "infinity"),
             (keepDisplayOnItem, "display"),
             (keepAwakeOnPowerItem, "powerplug"),
+            (dictationItem, "waveform.and.mic"),
             (launchAtLoginItem, "power"),
         ] + keepAwakeTimedItems.map { ($0, "timer") }
         for (item, name) in icons {
@@ -139,6 +146,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             keepAwakeMenu.addItem(item)
         }
         updateKeepAwakeMenu()
+
+        dictationItem.target = self
+        menu.addItem(dictationItem)
+        updateDictationItem()
 
         menu.addItem(.separator())
 
@@ -357,6 +368,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
+        // While dictating, the icon shows the phase: a red mic while recording, a waveform while transcribing.
+        let dictationSymbol: String? = switch dictationManager.phase {
+        case .idle: nil
+        case .recording: "mic.fill"
+        case .transcribing: "waveform"
+        }
+        if let dictationSymbol {
+            // A red palette image, not contentTintColor: resetting the tint left the menu-bar icon black.
+            var config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+            if dictationManager.phase == .recording {
+                config = config.applying(NSImage.SymbolConfiguration(paletteColors: [.systemRed]))
+            }
+            button.image = NSImage(systemSymbolName: dictationSymbol, accessibilityDescription: "Dictation")?
+                .withSymbolConfiguration(config)
+            button.image?.isTemplate = dictationManager.phase != .recording
+            button.toolTip = dictationManager.phase == .recording ? "BarKit: Recording, press F5 to stop" : "BarKit: Transcribing"
+            return
+        }
         let isAwake = keepAwakeManager.isActive
         let tools = NSImage(
             systemSymbolName: "wrench.and.screwdriver",
@@ -434,6 +463,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         } else {
             keepAwakeItem.title = "Keep Mac Awake"
         }
+    }
+
+    private func updateDictationItem() {
+        dictationItem.state = dictationManager.isEnabled ? .on : .off
+        dictationItem.title = dictationManager.message.map { "Dictation (F5) — \($0)" } ?? "Dictation (F5)"
+    }
+
+    @objc private func toggleDictation() {
+        dictationManager.isEnabled.toggle()
+        updateDictationItem()
     }
 
     @objc private func stopKeepingAwake() {

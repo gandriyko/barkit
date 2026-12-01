@@ -6,7 +6,7 @@
 
 **Small Mac tweaks, one menu bar icon.**
 
-Pin your microphone, adjust volume and brightness, and keep your Mac awake, all from the menu bar.
+Pin your microphone, adjust volume and brightness, keep your Mac awake and dictate in any app, all from the menu bar.
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)
 ![Swift 5](https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white)
@@ -26,9 +26,10 @@ Pin your microphone, adjust volume and brightness, and keep your Mac awake, all 
 | ☀️ | **Brightness** | Controls the built-in display and DDC/CI external monitors independently |
 | ☕ | **Keep Awake** | Prevents idle sleep for 30 min, 1, 2, 3 or 5 hours, or until you turn it off |
 | 🔌 | **Awake on Power** | Turns Keep Awake on when the power adapter is connected and off when it is removed |
+| 🗣️ | **Dictation** | F5 in any app: speech to text on this Mac with whisper.cpp, typed into the frontmost app |
 | 🚀 | **Launch at Login** | Starts with your Mac via `SMAppService` |
 
-BarKit records no audio, never changes the default output device, and asks for no microphone, accessibility or screen-recording permission.
+BarKit never changes the default output device and never asks for screen-recording permission. It records audio and asks for microphone and accessibility permission only when **Dictation** is on.
 
 ## Quick start
 
@@ -57,7 +58,7 @@ If you get a permission error writing to `/Applications`, run the install with `
 
 ## Usage
 
-Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt=""> BarKit icon in the menu bar. A badge appears on it while Keep Awake is on.
+Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt=""> BarKit icon in the menu bar. A badge appears on it while Keep Awake is on. While dictating, it turns into a red microphone, then a waveform while the speech is transcribed.
 
 ### Menu at a glance
 
@@ -74,6 +75,7 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 | <img src="docs/menu-icons/infinity.png" width="18" alt=""> | &nbsp;&nbsp;Until Turned Off | Stays awake until you turn it off or quit BarKit |
 | <img src="docs/menu-icons/display.png" width="18" alt=""> | &nbsp;&nbsp;Keep Display On | Also stops the display from sleeping |
 | <img src="docs/menu-icons/powerplug.png" width="18" alt=""> | &nbsp;&nbsp;Turn On When Connected to Power | Starts Keep Awake on the adapter, ends it on battery |
+| <img src="docs/menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | Turns system-wide F5 dictation on or off |
 | <img src="docs/menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
 | <img src="docs/menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
 
@@ -83,21 +85,43 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
 - A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
+- **Dictation**: press <kbd>F5</kbd> to start recording and <kbd>F5</kbd> again to stop. BarKit types the text into the frontmost app as key events, so the clipboard stays untouched. Recording stops by itself after 60 seconds. Problems (no speech, missing tools) show next to the menu item.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
+
+## Dictation setup
+
+Dictation runs everything locally and needs:
+
+```zsh
+brew install ffmpeg whisper-cpp
+curl -L --create-dirs -o ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+curl -fL --create-dirs -o ~/.local/share/whisper-cpp/vad/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+```
+
+When you turn Dictation on, macOS asks for microphone access. Also enable BarKit in **System Settings → Privacy & Security → Accessibility**: BarKit needs it to type the text. Without it, BarKit copies the text to the clipboard instead.
+
+macOS ties both permissions to the app signature. The ad-hoc signature changes on every build, so the permissions reset after each rebuild. To keep them, create a signing certificate once (no Apple ID needed):
+
+1. Open Keychain Access → Certificate Assistant → Create a Certificate.
+2. Keep the suggested Name (your account name), set Certificate Type: Code Signing, then Create.
+
+`Scripts/build.sh` signs with the certificate named after your account (`$USER`) when it exists. Set `BARKIT_SIGN_IDENTITY` to use another name.
+
+On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on.
 
 ## Development
 
 ```
 BarKit/            Swift sources, Info.plist, app icon
 Scripts/
-  build.sh         Compile a universal, ad-hoc signed app with swiftc
+  build.sh         Compile a universal app with swiftc, signed with a local certificate or ad-hoc
   install.sh       Build and install to /Applications
   make-icon.sh     Regenerate BarKit.icns from AppIcon.svg
   render-menu-icons.swift   Render the menu SF Symbols used in this README
 docs/menu-icons/   Menu icon images for this README
 ```
 
-The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, CoreAudio, CoreGraphics, IOKit and ServiceManagement.
+The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-cli`.
 
 **App icon.** The source is `BarKit/AppIcon.svg`. After editing it, run `./Scripts/make-icon.sh` to regenerate `BarKit.icns` and `AppIcon-source.png`.
 

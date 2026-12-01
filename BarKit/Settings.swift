@@ -8,6 +8,7 @@ final class Settings {
         static let didMigrateInputPinSettings = "didMigrateInputPinSettings"
         static let keepDisplayAwake = "keepDisplayAwake"
         static let keepAwakeOnPower = "keepAwakeOnPower"
+        static let dictationEnabled = "dictationEnabled"
     }
 
     private static let legacyBundleIdentifier = "com.inputpin.app"
@@ -57,5 +58,10 @@ final class Settings {
     var keepAwakeOnPower: Bool {
         get { defaults.bool(forKey: Key.keepAwakeOnPower) }
         set { defaults.set(newValue, forKey: Key.keepAwakeOnPower) }
+    }
+
+    var dictationEnabled: Bool {
+        get { defaults.bool(forKey: Key.dictationEnabled) }
+        set { defaults.set(newValue, forKey: Key.dictationEnabled) }
     }
 }
