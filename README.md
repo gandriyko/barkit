@@ -156,7 +156,7 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 
 ### Notes
 
-- The language is Ukrainian (`-l uk`) with a prompt that keeps English technical terms. Both are constants in `BarKit/DictationManager.swift`.
+- The keyboard layout at the first F5 sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), any other layout gives English (`-l en`). Ukrainian uses a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
 - On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on.
 - Dictation does nothing: open the BarKit menu. The problem shows next to **Dictation (F5)**. Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "Dictation"'`
 

@@ -29,6 +29,8 @@ final class DictationManager {
     private var recorder: Process?
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
+    /// "uk" or "en", taken from the keyboard layout when the recording starts.
+    private var language = "uk"
     /// Main thread only: the recorded 16 kHz mono 16-bit audio.
     private var pcm = Data()
 
@@ -96,6 +98,8 @@ final class DictationManager {
 
     /// Records the microphone as raw 16 kHz mono PCM into memory and starts whisper-server meanwhile.
     private func record() {
+        language = Self.keyboardLanguage()
+        logger.notice("Dictation language: \(self.language, privacy: .public)")
         if let problem = startServer() { return set(.idle, message: problem) }
         // `exec` replaces sh with ffmpeg, so interrupt() reaches ffmpeg itself.
         let process = Self.shell(
@@ -158,8 +162,8 @@ final class DictationManager {
         guard let model = Self.whisperModel() else { return "No Whisper model in ~/.local/share/whisper-cpp" }
         try? FileManager.default.removeItem(atPath: Self.socket)
         let process = Self.shell(
-            "exec whisper-server --host \"$1\" --vad --vad-model \"$2\" -m \"$3\" -l uk -nt",
-            [Self.socket, Self.vadModel, model]
+            "exec whisper-server --host \"$1\" --vad --vad-model \"$2\" -m \"$3\" -l \"$4\" -nt",
+            [Self.socket, Self.vadModel, model, language]
         )
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -192,7 +196,8 @@ final class DictationManager {
         }
         let process = Self.shell(
             "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=text --form-string \"prompt=$3\"",
-            [Self.socket, wav, Self.prompt]
+            // The Ukrainian prompt pulls English speech toward Ukrainian, so English goes without it.
+            [Self.socket, wav, language == "uk" ? Self.prompt : ""]
         )
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
@@ -211,6 +216,14 @@ final class DictationManager {
         logger.notice("curl exited \(process.terminationStatus), \(chunk.count) bytes in, \(cleaned.count) characters out")
         if process.terminationStatus != 0 { return ("", "Transcription failed: " + Self.tail(error + text)) }
         return (cleaned, nil)
+    }
+
+    /// Ukrainian keyboard layout → "uk", any other layout → "en".
+    private static func keyboardLanguage() -> String {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages) else { return "en" }
+        let languages = Unmanaged<CFArray>.fromOpaque(raw).takeUnretainedValue() as? [String] ?? []
+        return languages.first == "uk" ? "uk" : "en"
     }
 
     /// A 44-byte WAV header for 16 kHz mono 16-bit PCM.
