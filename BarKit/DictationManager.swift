@@ -21,7 +21,9 @@ final class DictationManager {
     /// Apps started from Finder have a short PATH: add Homebrew's folders.
     private static let shellPath = "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; "
     /// Copy of VOICE_PROMPT in herdr-app lib/voice.js: Ukrainian with English terms and spoken numbers.
-    private static let prompt = "Знайди задачу ді ей тринадцять сорок вісім і пі ар у GitHub. Зроби commit, push і відкрий pull request. Перевір git status, worktree, Herdr, Claude і Codex. Двадцять тисяч чотириста дев'яносто три, п'ять чотири три вісім дев'ять."
+    private static let promptUk = "Знайди задачу ді ей тринадцять сорок вісім і пі ар у GitHub. Зроби commit, push і відкрий pull request. Перевір git status, worktree, Herdr, Claude і Codex. Двадцять тисяч чотириста дев'яносто три, п'ять чотири три вісім дев'ять."
+    /// The same sentences in Russian.
+    private static let promptRu = "Найди задачу ди эй тринадцать сорок восемь и пи ар в GitHub. Сделай commit, push и открой pull request. Проверь git status, worktree, Herdr, Claude и Codex. Двадцать тысяч четыреста девяносто три, пять четыре три восемь девять."
 
     private let settings: Settings
     private let logger = Logger(subsystem: "com.barkit.app", category: "Dictation")
@@ -29,7 +31,7 @@ final class DictationManager {
     private var recorder: Process?
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
-    /// "uk" or "en", taken from the keyboard layout when the recording starts.
+    /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts.
     private var language = "uk"
     /// Set when dictation is turned off during a recording or a transcription: the text is thrown away.
     private var cancelled = false
@@ -234,8 +236,8 @@ final class DictationManager {
         }
         let process = Self.shell(
             "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=text --form-string \"prompt=$3\"",
-            // The Ukrainian prompt pulls English speech toward Ukrainian, so English goes without it.
-            [Self.socket, wav, language == "uk" ? Self.prompt : ""]
+            // A Ukrainian or Russian prompt pulls English speech toward that language, so English goes without it.
+            [Self.socket, wav, ["uk": Self.promptUk, "ru": Self.promptRu][language] ?? ""]
         )
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
@@ -258,12 +260,12 @@ final class DictationManager {
         return (cleaned, nil)
     }
 
-    /// Ukrainian keyboard layout → "uk", any other layout → "en".
+    /// Ukrainian keyboard layout → "uk", Russian → "ru", any other layout → "en".
     private static func keyboardLanguage() -> String {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
               let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages) else { return "en" }
         let languages = Unmanaged<CFArray>.fromOpaque(raw).takeUnretainedValue() as? [String] ?? []
-        return languages.first == "uk" ? "uk" : "en"
+        return ["uk", "ru"].first { $0 == languages.first } ?? "en"
     }
 
     /// A 44-byte WAV header for 16 kHz mono 16-bit PCM.
