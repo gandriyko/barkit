@@ -6,7 +6,7 @@
 
 **Small Mac tweaks, one menu bar icon.**
 
-Pin your microphone, adjust volume and brightness, keep your Mac awake and dictate in any app, all from the menu bar.
+Pin your microphone, adjust volume and brightness, keep your Mac awake, dictate in any app and switch the keyboard layout with Caps Lock, all from the menu bar.
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple)
 ![Swift 5](https://img.shields.io/badge/Swift-5-F05138?logo=swift&logoColor=white)
@@ -26,10 +26,11 @@ Pin your microphone, adjust volume and brightness, keep your Mac awake and dicta
 | ☀️ | **Brightness** | Controls the built-in display and DDC/CI external monitors independently |
 | ☕ | **Keep Awake** | Prevents idle sleep for 30 min, 1, 2, 3 or 5 hours, or until you turn it off |
 | 🔌 | **Awake on Power** | Turns Keep Awake on when the power adapter is connected and off when it is removed |
-| 🗣️ | **Dictation** | F5 in any app: speech to text on this Mac with whisper.cpp, typed into the frontmost app |
+| 🗣️ | **Dictation** | F5, right Option or Option-Space in any app: speech to text on this Mac with whisper.cpp, typed into the frontmost app |
+| 🌐 | **Caps Lock Layout Switch** | Caps Lock switches to the next keyboard layout on every press, with no delay and no missed presses |
 | 🚀 | **Launch at Login** | Starts with your Mac via `SMAppService` |
 
-BarKit never changes the default output device and never asks for screen-recording permission. It records audio and asks for microphone and accessibility permission only when **Dictation** is on.
+BarKit never changes the default output device and never asks for screen-recording permission. It records audio and asks for microphone and accessibility permission only when **Dictation** is on. **Switch Layout with Caps Lock** also needs accessibility permission.
 
 ## Quick start
 
@@ -75,7 +76,9 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 | <img src="docs/menu-icons/infinity.png" width="18" alt=""> | &nbsp;&nbsp;Until Turned Off | Stays awake until you turn it off or quit BarKit |
 | <img src="docs/menu-icons/display.png" width="18" alt=""> | &nbsp;&nbsp;Keep Display On | Also stops the display from sleeping |
 | <img src="docs/menu-icons/powerplug.png" width="18" alt=""> | &nbsp;&nbsp;Turn On When Connected to Power | Starts Keep Awake on the adapter, ends it on battery |
-| <img src="docs/menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | Turns system-wide F5 dictation on or off |
+| <img src="docs/menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | Turns system-wide dictation on or off. The title shows the chosen key |
+| <img src="docs/menu-icons/keyboard.png" width="18" alt=""> | &nbsp;&nbsp;Dictation Key | F5, Right Option or Option-Space |
+| <img src="docs/menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout |
 | <img src="docs/menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
 | <img src="docs/menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
 
@@ -85,7 +88,8 @@ Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt="
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
 - A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
-- **Dictation**: press <kbd>F5</kbd> to start recording and <kbd>F5</kbd> again to stop. BarKit types the text into the frontmost app as key events about a second after the second <kbd>F5</kbd>: the model loads while you speak. The clipboard stays untouched. BarKit drops the final period that Whisper adds. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item. While Dictation is on and Microphone or Accessibility is not allowed, the item shows a yellow warning icon and names the missing permission, and an item below it opens that permission's settings.
+- **Dictation**: press the dictation key to start recording and again to stop. The key is <kbd>F5</kbd> by default; **Dictation Key** changes it to <kbd>Right ⌥</kbd> or <kbd>⌥</kbd> <kbd>Space</kbd>. Right Option counts only when pressed and released alone: Right Option with another key types as usual. BarKit types the text into the frontmost app as key events about a second after the second press: the model loads while you speak. The clipboard stays untouched. BarKit drops the final period that Whisper adds. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item. While Dictation is on and Microphone or Accessibility is not allowed, the item shows a yellow warning icon and names the missing permission, and an item below it opens that permission's settings.
+- **Switch Layout with Caps Lock**: macOS's own Caps Lock and 🌐 switching waits to tell a tap from a hold and misses presses during fast typing. BarKit remaps Caps Lock to F18 with `hidutil` and switches the layout itself, before the next keystroke reaches the app. Caps Lock no longer turns on capital letters; use Shift. BarKit removes the remap when you turn the item off or quit BarKit. It cycles through the layouts in **System Settings → Keyboard → Input Sources** and needs Accessibility permission. Without it, the item shows a yellow warning icon.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
 
 ## Dictation setup
@@ -156,8 +160,8 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 
 ### Notes
 
-- The keyboard layout at the first F5 sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
-- On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on.
+- The keyboard layout at the first press of the dictation key sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
+- On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on. Right Option and Option-Space work without it. Right Option needs Accessibility permission.
 - Dictation does nothing: open the BarKit menu. The problem shows next to **Dictation (F5)**. Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "Dictation"'`
 
 ## Development
@@ -172,6 +176,6 @@ Scripts/
 docs/menu-icons/   Menu icon images for this README
 ```
 
-The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-server` (through `curl` on a Unix socket).
+The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-server` (through `curl` on a Unix socket). The Caps Lock layout switch runs the system `hidutil`.
 
 **App icon.** The source is `BarKit/AppIcon.svg`. After editing it, run `./Scripts/make-icon.sh` to regenerate `BarKit.icns` and `AppIcon-source.png`.
