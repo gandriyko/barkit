@@ -8,6 +8,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let loginItemManager: LoginItemManager
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
     private let dictationManager = DictationManager(settings: Settings())
+    private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
+    private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
     private let dictationItem = NSMenuItem(title: "Dictation", action: #selector(toggleDictation), keyEquivalent: "")
     private let dictationKeyItem = NSMenuItem(title: "Dictation Key", action: nil, keyEquivalent: "")
     private let dictationKeyItems = DictationManager.Key.allCases.map { key in
@@ -177,6 +179,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             menu.addItem(item)
         }
         updateDictationItem()
+
+        layoutItem.target = self
+        menu.addItem(layoutItem)
+        updateLayoutItem()
 
         menu.addItem(.separator())
 
@@ -472,6 +478,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         updateLaunchAtLoginItem()
         updateKeepAwakeMenu()
         updateDictationItem()
+        updateLayoutItem()
         audioManager.refresh()
         displayManager.refresh()
     }
@@ -513,6 +520,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         for item in permissionItems {
             item.isHidden = !missing.contains(item.representedObject as? String ?? "")
         }
+    }
+
+    private func updateLayoutItem() {
+        // Accessibility may have come since the last try: try the event tap again.
+        if layoutSwitcher.isBroken { layoutSwitcher.update() }
+        let broken = layoutSwitcher.isBroken
+        layoutItem.state = layoutSwitcher.isEnabled ? .on : .off
+        layoutItem.title = broken ? "Switch Layout with Caps Lock — Allow Accessibility" : "Switch Layout with Caps Lock"
+        layoutItem.toolTip = broken ? "System Settings → Privacy & Security → Accessibility" : nil
+        layoutItem.image = broken
+            ? Self.symbol("exclamationmark.triangle.fill", "Permission missing")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.black, .systemYellow]))
+            : Self.symbol("globe", "Switch Layout with Caps Lock")
+    }
+
+    @objc private func toggleLayoutSwitch() {
+        layoutSwitcher.isEnabled.toggle()
+        updateLayoutItem()
     }
 
     @objc private func openPermissionSettings(_ sender: NSMenuItem) {

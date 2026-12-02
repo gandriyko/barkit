@@ -1,0 +1,129 @@
+import AppKit
+import Carbon.HIToolbox
+import OSLog
+
+/// Caps Lock switches to the next keyboard layout, every time. macOS's own Caps Lock switch waits to tell a
+/// tap from a hold and misses taps during fast typing. BarKit remaps Caps Lock to F18 with hidutil, so
+/// the Caps Lock state never toggles, and catches F18 in an active event tap: the next keystrokes wait
+/// until the layout has changed.
+final class CapsLockLayoutSwitcher {
+    /// HID usages: Caps Lock becomes F18, a key that Mac keyboards don't have.
+    private static let capsLockUsage = 0x7_0000_0039
+    private static let f18Usage = 0x7_0000_006D
+
+    private let settings: Settings
+    private let logger = Logger(subsystem: "com.barkit.app", category: "CapsLockLayout")
+    private var tap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
+
+    var isEnabled: Bool {
+        get { settings.capsLockSwitchesLayout }
+        set {
+            settings.capsLockSwitchesLayout = newValue
+            update()
+        }
+    }
+
+    /// True when the switch is on but the event tap isn't there: Accessibility is missing.
+    var isBroken: Bool { isEnabled && tap == nil }
+
+    init(settings: Settings) {
+        self.settings = settings
+        update()
+        // Caps Lock must work again after BarKit quits; the remap otherwise lasts until logout.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.removeTap()
+        }
+    }
+
+    /// Creates the event tap again: also after Accessibility is granted. Caps Lock is remapped only while
+    /// the tap is there, so it never turns into a dead key.
+    func update() {
+        removeTap()
+        guard isEnabled else { return }
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue)
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .defaultTap,
+            eventsOfInterest: mask,
+            callback: { _, type, event, context in
+                guard let context else { return Unmanaged.passUnretained(event) }
+                let switcher = Unmanaged<CapsLockLayoutSwitcher>.fromOpaque(context).takeUnretainedValue()
+                return switcher.handle(type, event) ? nil : Unmanaged.passUnretained(event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            logger.error("Cannot create the Caps Lock event tap: Accessibility is missing")
+            return
+        }
+        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        self.tap = tap
+        runLoopSource = source
+        remap(on: true)
+    }
+
+    private func removeTap() {
+        guard let tap else { return }
+        remap(on: false)
+        CGEvent.tapEnable(tap: tap, enable: false)
+        CFMachPortInvalidate(tap)
+        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
+        self.tap = nil
+        runLoopSource = nil
+    }
+
+    /// Returns true to drop the event: F18 (the remapped Caps Lock) never reaches the apps.
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return false
+        }
+        guard type == .keyDown || type == .keyUp,
+              event.getIntegerValueField(.keyboardEventKeycode) == kVK_F18 else { return false }
+        // A held key repeats: switch once per press.
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { selectNextLayout() }
+        return true
+    }
+
+    /// ponytail: replaces the whole UserKeyMapping; merge with other mappings if someone sets their own.
+    private func remap(on: Bool) {
+        let mapping = on
+            ? "[{\"HIDKeyboardModifierMappingSrc\":\(Self.capsLockUsage),\"HIDKeyboardModifierMappingDst\":\(Self.f18Usage)}]"
+            : "[]"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hidutil")
+        process.arguments = ["property", "--set", "{\"UserKeyMapping\":\(mapping)}"]
+        process.standardOutput = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            logger.error("Cannot run hidutil: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func selectNextLayout() {
+        let filter = [
+            kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource,
+            kTISPropertyInputSourceIsSelectCapable: true,
+        ] as CFDictionary
+        guard let sources = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
+              !sources.isEmpty,
+              let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return }
+        let index = sources.firstIndex { Self.id($0) == Self.id(current) } ?? -1
+        let next = sources[(index + 1) % sources.count]
+        let status = TISSelectInputSource(next)
+        if status != noErr { logger.error("Cannot select \(Self.id(next), privacy: .public): \(status)") }
+    }
+
+    private static func id(_ source: TISInputSource) -> String {
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return "" }
+        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+    }
+
+    deinit {
+        removeTap()
+    }
+}

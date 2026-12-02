@@ -9,6 +9,7 @@ final class Settings {
         static let keepAwakeOnPower = "keepAwakeOnPower"
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
+        static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
     }
 
     private let defaults: UserDefaults
@@ -50,5 +51,10 @@ final class Settings {
     var dictationKey: String? {
         get { defaults.string(forKey: Key.dictationKey) }
         set { defaults.set(newValue, forKey: Key.dictationKey) }
+    }
+
+    var capsLockSwitchesLayout: Bool {
+        get { defaults.bool(forKey: Key.capsLockSwitchesLayout) }
+        set { defaults.set(newValue, forKey: Key.capsLockSwitchesLayout) }
     }
 }

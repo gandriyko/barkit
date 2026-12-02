@@ -19,6 +19,7 @@ for required_file in \
     "$source_dir/DictationManager.swift" \
     "$source_dir/DisplayDevice.swift" \
     "$source_dir/DisplayManager.swift" \
+    "$source_dir/CapsLockLayoutSwitcher.swift" \
     "$source_dir/Bridging-Header.h" \
     "$source_dir/LoginItemManager.swift" \
     "$source_dir/KeepAwakeManager.swift" \
@@ -46,6 +47,7 @@ sources=(
     "$source_dir/DictationManager.swift"
     "$source_dir/DisplayDevice.swift"
     "$source_dir/DisplayManager.swift"
+    "$source_dir/CapsLockLayoutSwitcher.swift"
     "$source_dir/LoginItemManager.swift"
     "$source_dir/KeepAwakeManager.swift"
     "$source_dir/Settings.swift"
