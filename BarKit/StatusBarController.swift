@@ -97,6 +97,42 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             self?.updateDictationItem()
             self?.updateStatusIcon()
         }
+        dictationManager.onLevels = { [weak self] in
+            guard let self else { return }
+            self.statusItem.button?.image = Self.levelsImage(self.dictationManager.levels)
+        }
+    }
+
+    /// Bars, one for each recent loudness level, the newest on the right.
+    private static func levelsImage(_ levels: [Float]) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            NSColor.black.setFill()
+            for (index, level) in levels.enumerated() {
+                let height = 2 + CGFloat(level) * 14
+                let bar = NSRect(x: CGFloat(index) * 3 + 0.5, y: (rect.height - height) / 2, width: 2, height: height)
+                NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
+            }
+            return true
+        }
+        // A template: white on a dark menu bar, black on a light one.
+        image.isTemplate = true
+        image.accessibilityDescription = "Dictation: recording"
+        return image
+    }
+
+    /// The menu-bar icon: a rounded square with the letter B cut out of it.
+    private static func logoImage() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: 16, height: 16), xRadius: 4.5, yRadius: 4.5).fill()
+            NSGraphicsContext.current?.compositingOperation = .destinationOut
+            ("B" as NSString).draw(at: NSPoint(x: 4.6, y: 1.6), withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .heavy)])
+            NSGraphicsContext.current?.compositingOperation = .sourceOver
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "BarKit"
+        return image
     }
 
     private static func symbol(_ name: String, _ description: String) -> NSImage? {
@@ -402,43 +438,36 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
         // While dictating, the icon shows the phase: a plain mic while the microphone starts,
-        // a red mic while recording, a waveform while transcribing.
+        // bars that follow the voice while recording, a waveform while transcribing.
         let dictationSymbol: String? = switch dictationManager.phase {
         case .idle: nil
         case .starting: "mic"
-        case .recording: "mic.fill"
+        case .recording: "" // drawn as level bars
         case .transcribing: "waveform"
         }
         if let dictationSymbol {
-            // A red palette image, not contentTintColor: resetting the tint left the menu-bar icon black.
-            var config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-            if dictationManager.phase == .recording {
-                config = config.applying(NSImage.SymbolConfiguration(paletteColors: [.systemRed]))
-            }
-            button.image = NSImage(systemSymbolName: dictationSymbol, accessibilityDescription: "Dictation")?
-                .withSymbolConfiguration(config)
-            button.image?.isTemplate = dictationManager.phase != .recording
+            button.image = dictationManager.phase == .recording
+                ? Self.levelsImage(dictationManager.levels)
+                : NSImage(systemSymbolName: dictationSymbol, accessibilityDescription: "Dictation")?
+                    .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .regular))
             button.toolTip = dictationManager.phase == .transcribing
                 ? "BarKit: Transcribing"
                 : "BarKit: Recording, press \(dictationManager.key.title) to stop"
             return
         }
         let isAwake = keepAwakeManager.isActive
-        let tools = NSImage(
-            systemSymbolName: "wrench.and.screwdriver",
-            accessibilityDescription: "BarKit"
-        )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .regular))
+        let logo = Self.logoImage()
         let badge = NSImage(
             systemSymbolName: "exclamationmark.circle.fill",
             accessibilityDescription: "Keep Awake On"
         )?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .bold))
 
-        if isAwake, let tools, let badge {
-            // Exclamation badge in the top-right corner, with a gap cut around it so it reads apart from the tools.
+        if isAwake, let badge {
+            // Exclamation badge in the top-right corner, with a gap cut around it so it reads apart from the logo.
             let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { rect in
-                let toolsSize = tools.size
-                tools.draw(
-                    in: NSRect(x: 0, y: (rect.height - toolsSize.height) / 2, width: toolsSize.width, height: toolsSize.height),
+                let logoSize = logo.size
+                logo.draw(
+                    in: NSRect(x: 0, y: (rect.height - logoSize.height) / 2, width: logoSize.width, height: logoSize.height),
                     from: .zero,
                     operation: .sourceOver,
                     fraction: 1
@@ -459,7 +488,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             image.isTemplate = true
             button.image = image
         } else {
-            button.image = tools
+            button.image = logo
         }
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown

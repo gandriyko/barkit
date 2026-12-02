@@ -56,6 +56,12 @@ final class DictationManager {
     private var cancelled = false
     /// Main thread only: the recorded 16 kHz mono 16-bit audio.
     private var pcm = Data()
+    private static let levelCount = 6
+    private var levelTimer: Timer?
+    /// The loudness of the last moments of a recording, 0...1, the newest last.
+    private(set) var levels = [Float](repeating: 0, count: levelCount)
+    /// Called about 20 times a second while recording, after `levels` changes.
+    var onLevels: (() -> Void)?
 
     private(set) var phase = Phase.idle
     /// The last problem to show in the menu, cleared by the next recording.
@@ -178,9 +184,41 @@ final class DictationManager {
     private func set(_ phase: Phase, message: String? = nil) {
         self.phase = phase
         self.message = message
+        updateLevelTimer()
         logger.notice("Dictation phase \(String(describing: phase), privacy: .public): \(message ?? "ok", privacy: .public)")
         if message != nil { NSSound.beep() }
         onStateChange?()
+    }
+
+    private func updateLevelTimer() {
+        levelTimer?.invalidate()
+        levelTimer = nil
+        levels = [Float](repeating: 0, count: Self.levelCount)
+        guard phase == .recording else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.levels.removeFirst()
+            self.levels.append(Self.level(self.pcm))
+            self.onLevels?()
+        }
+        // .common: the icon keeps moving while the menu is open.
+        RunLoop.main.add(timer, forMode: .common)
+        levelTimer = timer
+    }
+
+    /// The loudness of the last 50 ms: -50 dB and below is 0, -10 dB and above is 1.
+    private static func level(_ pcm: Data) -> Float {
+        let count = min(pcm.count / 2, 800)
+        guard count > 0 else { return 0 }
+        let start = (pcm.count / 2 - count) * 2
+        let sum = pcm.withUnsafeBytes { bytes in
+            (0..<count).reduce(Float(0)) { sum, i in
+                let sample = Float(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: start + i * 2, as: Int16.self))) / 32768
+                return sum + sample * sample
+            }
+        }
+        let decibels = 10 * log10(max(sum / Float(count), 1e-10))
+        return min(max((decibels + 50) / 40, 0), 1)
     }
 
     /// Records the microphone as raw 16 kHz mono PCM into memory and starts whisper-server meanwhile.
@@ -190,7 +228,7 @@ final class DictationManager {
         if let problem = startServer() { return set(.idle, message: problem) }
         // `exec` replaces sh with ffmpeg, so interrupt() reaches ffmpeg itself.
         let process = Self.shell(
-            "exec ffmpeg -nostdin -hide_banner -loglevel error -f avfoundation -i :default -t \(Self.maxSeconds) -ar 16000 -ac 1 -f s16le -",
+            "exec ffmpeg -nostdin -hide_banner -loglevel error -f avfoundation -i :default -t \(Self.maxSeconds) -ar 16000 -ac 1 -f s16le -flush_packets 1 -",
             []
         )
         let output = Pipe(), errors = Pipe()
@@ -210,7 +248,7 @@ final class DictationManager {
                 if data.isEmpty { break }
                 DispatchQueue.main.async {
                     self.pcm.append(data)
-                    if self.phase == .starting { // the red mic and a tick: speak now
+                    if self.phase == .starting { // the level bars and a tick: speak now
                         NSSound(named: "Tink")?.play()
                         self.set(.recording)
                     }

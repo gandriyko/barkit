@@ -59,7 +59,7 @@ If you get a permission error writing to `/Applications`, run the install with `
 
 ## Usage
 
-Click the <img src="docs/menu-icons/wrench.and.screwdriver.png" width="18" alt=""> BarKit icon in the menu bar. A badge appears on it while Keep Awake is on. While dictating, it turns into a plain microphone while the microphone starts (about 0.3 s), a red microphone and the Tink sound when you can speak, then a waveform while the speech is transcribed.
+Click the <img src="docs/menu-icons/barkit.png" width="18" alt=""> BarKit icon in the menu bar. A badge appears on it while Keep Awake is on. While dictating, it turns into a plain microphone while the microphone starts (about 0.3 s), bars that follow your voice and the Tink sound when you can speak, then a waveform while the speech is transcribed.
 
 ### Menu at a glance
 
