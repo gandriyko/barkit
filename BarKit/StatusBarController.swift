@@ -401,9 +401,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
-        // While dictating, the icon shows the phase: a red mic while recording, a waveform while transcribing.
+        // While dictating, the icon shows the phase: a plain mic while the microphone starts,
+        // a red mic while recording, a waveform while transcribing.
         let dictationSymbol: String? = switch dictationManager.phase {
         case .idle: nil
+        case .starting: "mic"
         case .recording: "mic.fill"
         case .transcribing: "waveform"
         }
@@ -416,9 +418,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             button.image = NSImage(systemSymbolName: dictationSymbol, accessibilityDescription: "Dictation")?
                 .withSymbolConfiguration(config)
             button.image?.isTemplate = dictationManager.phase != .recording
-            button.toolTip = dictationManager.phase == .recording
-                ? "BarKit: Recording, press \(dictationManager.key.title) to stop"
-                : "BarKit: Transcribing"
+            button.toolTip = dictationManager.phase == .transcribing
+                ? "BarKit: Transcribing"
+                : "BarKit: Recording, press \(dictationManager.key.title) to stop"
             return
         }
         let isAwake = keepAwakeManager.isActive

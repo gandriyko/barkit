@@ -9,7 +9,8 @@ import OSLog
 /// ponytail: whole recording at the end. Streaming chunks while speaking was tried and dropped: Whisper
 /// loses and garbles words on short pieces, and pauses inside words ("текст", "п'ять") cut them.
 final class DictationManager {
-    enum Phase { case idle, recording, transcribing }
+    /// `starting` lasts until the microphone gives its first audio, about 0.3 s: speech before that is lost.
+    enum Phase { case idle, starting, recording, transcribing }
 
     /// The key that starts and stops a recording.
     enum Key: String, CaseIterable {
@@ -169,7 +170,7 @@ final class DictationManager {
     private func toggle() {
         switch phase {
         case .idle: record()
-        case .recording: recorder?.interrupt() // SIGINT: ffmpeg finishes the file and exits
+        case .starting, .recording: recorder?.interrupt() // SIGINT: ffmpeg finishes the file and exits
         case .transcribing: break
         }
     }
@@ -201,13 +202,19 @@ final class DictationManager {
         }
         recorder = process
         pcm = Data()
-        set(.recording)
+        set(.starting)
         DispatchQueue.global().async {
             // Each read goes to main in order, so the end of the recording arrives after its last bytes.
             while true {
                 let data = output.fileHandleForReading.availableData
                 if data.isEmpty { break }
-                DispatchQueue.main.async { self.pcm.append(data) }
+                DispatchQueue.main.async {
+                    self.pcm.append(data)
+                    if self.phase == .starting { // the red mic and a tick: speak now
+                        NSSound(named: "Tink")?.play()
+                        self.set(.recording)
+                    }
+                }
             }
             process.waitUntilExit()
             let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
@@ -257,6 +264,8 @@ final class DictationManager {
     private func startServer() -> String? {
         guard let model = Self.whisperModel() else { return "No Whisper model in ~/.local/share/whisper-cpp" }
         try? FileManager.default.removeItem(atPath: Self.socket)
+        // ponytail: `-l en` also turns Ukrainian speech into English text. large-v3-turbo ignores `-tr`
+        // (it was never trained to translate); a full large-v3 model with `-l auto -tr` translates better.
         let process = Self.shell(
             "exec whisper-server --host \"$1\" --vad --vad-model \"$2\" -m \"$3\" -l \"$4\" -nt",
             [Self.socket, Self.vadModel, model, language]
