@@ -188,6 +188,8 @@ final class DictationManager {
         language = Self.keyboardLanguage()
         logger.notice("Dictation language: \(self.language, privacy: .public)")
         if let problem = startServer() { return set(.idle, message: problem) }
+        let bluetooth = AudioManager.defaultInputIsBluetooth()
+        logger.notice("Dictation input is Bluetooth: \(bluetooth, privacy: .public)")
         // `exec` replaces sh with ffmpeg, so interrupt() reaches ffmpeg itself.
         let process = Self.shell(
             "exec ffmpeg -nostdin -hide_banner -loglevel error -f avfoundation -i :default -t \(Self.maxSeconds) -ar 16000 -ac 1 -f s16le -",
@@ -215,11 +217,11 @@ final class DictationManager {
                     // real sound. The built-in mic noise passes the threshold in ~0.05 s.
                     guard self.phase == .starting, Self.hasSound(self.pcm[start...]),
                           !Self.hasSound(self.pcm[..<start]) else { return }
-                    // After the zeros AirPods still distort speech that starts within ~1 s, so a cold start
-                    // (over 0.2 s of zeros) waits a bit more. The tick must play: with no output sound
-                    // the AirPods mic turns to zeros again after ~3 s.
+                    // After the zeros AirPods still distort speech that starts within ~1 s, so a Bluetooth input
+                    // or a cold start (over 0.2 s of zeros, for a headset that is not Bluetooth) waits a bit more.
+                    // The tick must play: with no output sound the AirPods mic turns to zeros again after ~3 s.
                     // ponytail: fixed 0.8 s from 4 test recordings and real use (0.5 s was not enough), raise it if first words still break.
-                    let warmUp = start > 6400 ? 0.8 : 0
+                    let warmUp = bluetooth || start > 6400 ? 0.8 : 0
                     DispatchQueue.main.asyncAfter(deadline: .now() + warmUp) {
                         guard self.phase == .starting, self.recorder === process else { return }
                         NSSound(named: "Tink")?.play() // the red mic and a tick: speak now
