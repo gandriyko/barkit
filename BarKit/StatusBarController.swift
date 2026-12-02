@@ -170,11 +170,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func configureMenu() {
         configureMenuIcons()
 
-        let titleItem = NSMenuItem(title: "BarKit", action: nil, keyEquivalent: "")
-        titleItem.isEnabled = false
-        menu.addItem(titleItem)
-        menu.addItem(.separator())
-
         pinItem.target = self
         menu.addItem(pinItem)
 
