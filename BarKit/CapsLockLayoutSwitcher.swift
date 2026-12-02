@@ -106,7 +106,7 @@ final class CapsLockLayoutSwitcher {
 
     private func selectNextLayout() {
         let filter = [
-            kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource,
+            kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource!,
             kTISPropertyInputSourceIsSelectCapable: true,
         ] as CFDictionary
         guard let sources = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
