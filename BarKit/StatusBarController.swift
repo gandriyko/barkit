@@ -8,7 +8,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let loginItemManager: LoginItemManager
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
     private let dictationManager = DictationManager(settings: Settings())
-    private let dictationItem = NSMenuItem(title: "Dictation (F5)", action: #selector(toggleDictation), keyEquivalent: "")
+    private let dictationItem = NSMenuItem(title: "Dictation", action: #selector(toggleDictation), keyEquivalent: "")
+    private let dictationKeyItem = NSMenuItem(title: "Dictation Key", action: nil, keyEquivalent: "")
+    private let dictationKeyItems = DictationManager.Key.allCases.map { key in
+        let item = NSMenuItem(title: key.title, action: #selector(selectDictationKey), keyEquivalent: "")
+        item.representedObject = key.rawValue
+        return item
+    }
     /// Shown under the dictation item, one for each missing permission.
     private let permissionItems = ["Microphone", "Accessibility"].map { name in
         let item = NSMenuItem(title: "Open \(name) Settings…", action: #selector(openPermissionSettings), keyEquivalent: "")
@@ -157,6 +163,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         dictationItem.target = self
         menu.addItem(dictationItem)
+        dictationKeyItem.submenu = NSMenu(title: "Dictation Key")
+        dictationKeyItem.indentationLevel = 1
+        dictationKeyItem.image = Self.symbol("keyboard", "Dictation Key")
+        for item in dictationKeyItems {
+            item.target = self
+            dictationKeyItem.submenu?.addItem(item)
+        }
+        menu.addItem(dictationKeyItem)
         for item in permissionItems {
             item.target = self
             item.image = Self.symbol("gearshape", item.title)
@@ -396,7 +410,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             button.image = NSImage(systemSymbolName: dictationSymbol, accessibilityDescription: "Dictation")?
                 .withSymbolConfiguration(config)
             button.image?.isTemplate = dictationManager.phase != .recording
-            button.toolTip = dictationManager.phase == .recording ? "BarKit: Recording, press F5 to stop" : "BarKit: Transcribing"
+            button.toolTip = dictationManager.phase == .recording
+                ? "BarKit: Recording, press \(dictationManager.key.title) to stop"
+                : "BarKit: Transcribing"
             return
         }
         let isAwake = keepAwakeManager.isActive
@@ -484,7 +500,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
-        dictationItem.title = problem.map { "Dictation (F5) — \($0)" } ?? "Dictation (F5)"
+        let title = "Dictation (\(dictationManager.key.title))"
+        dictationItem.title = problem.map { "\(title) — \($0)" } ?? title
+        for item in dictationKeyItems {
+            item.state = item.representedObject as? String == dictationManager.key.rawValue ? .on : .off
+        }
         dictationItem.toolTip = missing.isEmpty ? nil : "System Settings → Privacy & Security → " + missing.joined(separator: ", ")
         dictationItem.image = missing.isEmpty
             ? Self.symbol("waveform.and.mic", "Dictation")
@@ -498,6 +518,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func openPermissionSettings(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
         dictationManager.openSettings(for: name)
+    }
+
+    @objc private func selectDictationKey(_ sender: NSMenuItem) {
+        guard let key = (sender.representedObject as? String).flatMap(DictationManager.Key.init) else { return }
+        dictationManager.key = key
+        updateDictationItem()
     }
 
     @objc private func toggleDictation() {

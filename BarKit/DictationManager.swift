@@ -3,7 +3,7 @@ import AVFoundation
 import Carbon.HIToolbox
 import OSLog
 
-/// Global dictation: F5 starts recording, F5 again transcribes the speech locally with whisper.cpp
+/// Global dictation: the dictation key (F5, right Option or Option-Space) starts recording, the key again transcribes the speech locally with whisper.cpp
 /// and types the text into the frontmost app. ffmpeg, whisper.cpp and the models come from Homebrew and
 /// ~/.local/share/whisper-cpp, the same setup as Herdr's status-copy dictation.
 /// ponytail: whole recording at the end. Streaming chunks while speaking was tried and dropped: Whisper
@@ -11,7 +11,21 @@ import OSLog
 final class DictationManager {
     enum Phase { case idle, recording, transcribing }
 
-    private static let hotKeyCode = UInt32(kVK_F5)
+    /// The key that starts and stops a recording.
+    enum Key: String, CaseIterable {
+        case f5, rightOption, optionSpace
+
+        var title: String {
+            switch self {
+            case .f5: "F5"
+            case .rightOption: "Right Option"
+            case .optionSpace: "Option-Space"
+            }
+        }
+    }
+
+    /// NX_DEVICERALTKEYMASK: the right Option key in NSEvent.modifierFlags.rawValue.
+    private static let rightOptionMask: UInt = 0x40
     /// A safety cap for a forgotten recording.
     private static let maxSeconds = 300
     private static let modelDir = NSHomeDirectory() + "/.local/share/whisper-cpp"
@@ -28,6 +42,10 @@ final class DictationManager {
     private let settings: Settings
     private let logger = Logger(subsystem: "com.barkit.app", category: "Dictation")
     private var hotKey: EventHotKeyRef?
+    /// Global NSEvent monitor for the right Option key; it needs Accessibility.
+    private var keyMonitor: Any?
+    /// True while the right Option key is down and no other key was pressed with it.
+    private var rightOptionAlone = false
     private var recorder: Process?
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
@@ -48,6 +66,14 @@ final class DictationManager {
         set {
             settings.dictationEnabled = newValue
             if newValue { requestPermissions() } else { cancel() }
+            updateHotKey()
+        }
+    }
+
+    var key: Key {
+        get { settings.dictationKey.flatMap(Key.init) ?? .f5 }
+        set {
+            settings.dictationKey = newValue.rawValue
             updateHotKey()
         }
     }
@@ -90,16 +116,46 @@ final class DictationManager {
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary)
     }
 
-    /// The hot key is registered only while dictation is on.
+    /// The key is registered only while dictation is on. A change of the key re-registers it.
     private func updateHotKey() {
-        let wanted = isEnabled
-        if wanted, hotKey == nil {
-            let id = EventHotKeyID(signature: OSType(0x424B_4454), id: 1) // "BKDT"
-            let status = RegisterEventHotKey(Self.hotKeyCode, 0, id, GetApplicationEventTarget(), 0, &hotKey)
-            if status != noErr { logger.error("Failed to register the F5 hot key: \(status)") }
-        } else if !wanted, let hotKey {
-            UnregisterEventHotKey(hotKey)
-            self.hotKey = nil
+        removeHotKey()
+        guard isEnabled else { return }
+        switch key {
+        case .f5: registerHotKey(kVK_F5, 0)
+        case .optionSpace: registerHotKey(kVK_Space, optionKey)
+        case .rightOption:
+            // ponytail: global monitor only; BarKit has no windows that take keys itself.
+            keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] in
+                self?.rightOptionEvent($0)
+            }
+        }
+    }
+
+    private func registerHotKey(_ code: Int, _ modifiers: Int) {
+        let id = EventHotKeyID(signature: OSType(0x424B_4454), id: 1) // "BKDT"
+        let status = RegisterEventHotKey(UInt32(code), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &hotKey)
+        if status != noErr { logger.error("Failed to register the \(self.key.title, privacy: .public) hot key: \(status)") }
+    }
+
+    private func removeHotKey() {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = nil
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        rightOptionAlone = false
+    }
+
+    /// The right Option key alone toggles on release. Right Option with another key (ґ, —) does nothing.
+    private func rightOptionEvent(_ event: NSEvent) {
+        guard event.type == .flagsChanged, event.keyCode == UInt16(kVK_RightOption) else {
+            rightOptionAlone = false
+            return
+        }
+        if event.modifierFlags.rawValue & Self.rightOptionMask != 0 {
+            rightOptionAlone = true
+        } else if rightOptionAlone {
+            rightOptionAlone = false
+            toggle()
         }
     }
 
@@ -325,6 +381,6 @@ final class DictationManager {
     deinit {
         recorder?.interrupt()
         server?.terminate()
-        if let hotKey { UnregisterEventHotKey(hotKey) }
+        removeHotKey()
     }
 }

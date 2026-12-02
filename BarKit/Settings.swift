@@ -8,6 +8,7 @@ final class Settings {
         static let keepDisplayAwake = "keepDisplayAwake"
         static let keepAwakeOnPower = "keepAwakeOnPower"
         static let dictationEnabled = "dictationEnabled"
+        static let dictationKey = "dictationKey"
     }
 
     private let defaults: UserDefaults
@@ -44,5 +45,10 @@ final class Settings {
     var dictationEnabled: Bool {
         get { defaults.bool(forKey: Key.dictationEnabled) }
         set { defaults.set(newValue, forKey: Key.dictationEnabled) }
+    }
+
+    var dictationKey: String? {
+        get { defaults.string(forKey: Key.dictationKey) }
+        set { defaults.set(newValue, forKey: Key.dictationKey) }
     }
 }
