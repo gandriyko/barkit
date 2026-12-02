@@ -120,13 +120,20 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return image
     }
 
-    /// The menu-bar icon: a rounded square with the letter B cut out of it.
+    /// The menu-bar icon: a letter B with a slanted cut. A square around it looked like the input source indicator.
     private static func logoImage() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: 16, height: 16), xRadius: 4.5, yRadius: 4.5).fill()
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
+            let letter = "B" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 17, weight: .heavy)]
+            let size = letter.size(withAttributes: attributes)
+            letter.draw(at: NSPoint(x: (rect.width - size.width) / 2, y: (rect.height - size.height) / 2), withAttributes: attributes)
             NSGraphicsContext.current?.compositingOperation = .destinationOut
-            ("B" as NSString).draw(at: NSPoint(x: 4.6, y: 1.6), withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .heavy)])
+            let slash = NSBezierPath()
+            slash.lineWidth = 1.3
+            slash.lineCapStyle = .round
+            slash.move(to: NSPoint(x: 1, y: 5))
+            slash.line(to: NSPoint(x: 17, y: 12))
+            slash.stroke()
             NSGraphicsContext.current?.compositingOperation = .sourceOver
             return true
         }

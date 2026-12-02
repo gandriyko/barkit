@@ -26,8 +26,18 @@ NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: logo)
 let zoom = NSAffineTransform()
 zoom.scale(by: canvas / 18)
 zoom.concat()
-NSColor(srgbRed: 0.53, green: 0.55, blue: 0.60, alpha: 1).setFill()
-NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: 16, height: 16), xRadius: 4.5, yRadius: 4.5).fill()
+let letter = "B" as NSString
+let attributes: [NSAttributedString.Key: Any] = [
+    .font: NSFont.systemFont(ofSize: 17, weight: .heavy),
+    .foregroundColor: NSColor(srgbRed: 0.53, green: 0.55, blue: 0.60, alpha: 1),
+]
+let size = letter.size(withAttributes: attributes)
+letter.draw(at: NSPoint(x: (18 - size.width) / 2, y: (18 - size.height) / 2), withAttributes: attributes)
 NSGraphicsContext.current?.compositingOperation = .destinationOut
-("B" as NSString).draw(at: NSPoint(x: 4.6, y: 1.6), withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .heavy), .foregroundColor: NSColor.black])
+let slash = NSBezierPath()
+slash.lineWidth = 1.3
+slash.lineCapStyle = .round
+slash.move(to: NSPoint(x: 1, y: 5))
+slash.line(to: NSPoint(x: 17, y: 12))
+slash.stroke()
 try! logo.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/barkit.png"))
