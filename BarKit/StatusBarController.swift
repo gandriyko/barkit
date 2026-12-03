@@ -19,10 +19,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return item
     }
     private let dictationLanguageItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
-    /// Tag 0: the keyboard layout sets the language. Tag 1: Whisper detects it from the speech.
-    private let dictationLanguageItems = ["From Keyboard Layout", "Detect from Speech"].enumerated().map { index, title in
+    /// representedObject: DictationManager.languageMode. A nil mode is the separator.
+    private let dictationLanguageItems = [
+        ("From Keyboard Layout", "layout"), ("Detect from Speech", "auto"), ("", nil),
+        ("Ukrainian", "uk"), ("English", "en"), ("Russian", "ru"),
+    ].map { title, mode in
+        guard let mode else { return NSMenuItem.separator() }
         let item = NSMenuItem(title: title, action: #selector(selectDictationLanguage), keyEquivalent: "")
-        item.tag = index
+        item.representedObject = mode
         return item
     }
     /// Shown under the dictation item, one for each missing permission.
@@ -564,10 +568,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             item.state = item.representedObject as? String == dictationManager.key.rawValue ? .on : .off
         }
         for item in dictationLanguageItems {
-            item.state = (item.tag == 1) == dictationManager.detectsLanguage ? .on : .off
+            item.state = item.representedObject as? String == dictationManager.languageMode ? .on : .off
         }
         // Shows when Detect from Speech picks the wrong language.
-        let last = dictationManager.lastLanguage.map { Locale(identifier: "en").localizedString(forLanguageCode: $0) ?? $0 }
+        // A code ("uk") from the keyboard layout, a word ("ukrainian") from Detect from Speech.
+        let last = dictationManager.lastLanguage.map { Locale(identifier: "en").localizedString(forLanguageCode: $0) ?? $0.capitalized }
         dictationLanguageItem.title = last.map { "Language (last: \($0))" } ?? "Language"
         dictationItem.toolTip = missing.isEmpty ? nil : "System Settings → Privacy & Security → " + missing.joined(separator: ", ")
         dictationItem.image = missing.isEmpty
@@ -609,7 +614,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func selectDictationLanguage(_ sender: NSMenuItem) {
-        dictationManager.detectsLanguage = sender.tag == 1
+        guard let mode = sender.representedObject as? String else { return }
+        dictationManager.languageMode = mode
         updateDictationItem()
     }
 

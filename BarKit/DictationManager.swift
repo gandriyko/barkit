@@ -62,6 +62,9 @@ final class DictationManager {
     /// The current press came during a recording: its release stops it.
     private var stopOnRelease = false
     private var recorder: AVAudioEngine?
+    /// True during the tail between the stop and engine.stop().
+    private var stopping = false
+    private static let tailSeconds: TimeInterval = 0.3
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
     /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
@@ -103,10 +106,11 @@ final class DictationManager {
         }
     }
 
-    /// Whisper detects the spoken language itself; the keyboard layout doesn't matter.
-    var detectsLanguage: Bool {
-        get { settings.dictationDetectsLanguage }
-        set { settings.dictationDetectsLanguage = newValue }
+    /// "layout": the keyboard layout picks it. "auto": Whisper detects it. "uk", "en", "ru": always that one,
+    /// with no detection; the fastest, and short phrases don't go to the wrong language.
+    var languageMode: String {
+        get { settings.dictationLanguage }
+        set { settings.dictationLanguage = newValue }
     }
 
     init(settings: Settings) {
@@ -226,8 +230,10 @@ final class DictationManager {
         defer { pressStart = nil; stopOnRelease = false }
         guard held || stopOnRelease else { return }
         switch phase {
-        // No audio yet: nothing to transcribe.
-        case .starting: cancel()
+        // Before the tick: transcribe what the mic already gave; say so when it gave nothing, so the speech
+        // isn't lost without a word.
+        case .starting:
+            if Self.hasSound(pcm) { stopRecording() } else { cancel(message: "Microphone not ready yet, nothing recorded") }
         case .recording: stopRecording()
         case .idle, .transcribing: break
         }
@@ -295,8 +301,9 @@ final class DictationManager {
 
     /// Records the microphone as raw 16 kHz mono PCM into memory and starts whisper-server meanwhile.
     private func record() {
-        language = detectsLanguage ? "auto" : Self.keyboardLanguage()
+        language = languageMode == "layout" ? Self.keyboardLanguage() : languageMode
         logger.notice("Dictation language: \(self.language, privacy: .public)")
+        let started = Date() // the key press, for the timings in the log
         if let problem = startServer() { return set(.idle, message: problem) }
         let bluetooth = AudioManager.defaultInputIsBluetooth()
         logger.notice("Dictation input is Bluetooth: \(bluetooth, privacy: .public)")
@@ -319,15 +326,22 @@ final class DictationManager {
                 guard self.recorder === engine else { return }
                 let start = self.pcm.count
                 self.pcm.append(data)
-                // Bluetooth mics (AirPods) send ~0.7 s of zeros while they switch profile, so the tick waits for
-                // real sound. The built-in mic noise passes the threshold in ~0.05 s.
-                guard self.phase == .starting, Self.hasSound(self.pcm[start...]),
-                      !Self.hasSound(self.pcm[..<start]) else { return }
+                if start == 0 {
+                    self.logger.notice("First audio at \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
+                }
+                guard self.phase == .starting else { return }
+                // Bluetooth mics (AirPods) send ~0.7 s of zeros while they switch profile, so for them the tick
+                // waits for real sound. Other mics tick on the first audio: a USB webcam starts quiet, under the
+                // threshold for 0.4–2.2 s, and waiting for its sound delayed the tick that long.
+                if bluetooth {
+                    guard Self.hasSound(self.pcm[start...]), !Self.hasSound(self.pcm[..<start]) else { return }
+                    self.logger.notice("First sound at \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
+                }
                 // After the zeros AirPods still distort speech that starts within ~1 s, so a Bluetooth input
-                // or a cold start (over 0.2 s of zeros, for a headset that is not Bluetooth) waits a bit more.
-                // The tick must play: with no output sound the AirPods mic turns to zeros again after ~3 s.
+                // waits a bit more. The tick must play: with no output sound the AirPods mic turns to zeros
+                // again after ~3 s.
                 // ponytail: fixed 0.8 s from 4 test recordings and real use (0.5 s was not enough), raise it if first words still break.
-                let warmUp = bluetooth || start > 6400 ? 0.8 : 0
+                let warmUp = bluetooth ? 0.8 : 0
                 DispatchQueue.main.asyncAfter(deadline: .now() + warmUp) {
                     guard self.phase == .starting, self.recorder === engine else { return }
                     NSSound(named: "Tink")?.play() // the level bars and a tick: speak now
@@ -343,6 +357,11 @@ final class DictationManager {
         recorder = engine
         pcm = Data()
         set(.starting)
+        // The silence timeouts run only once the tick played: a mic that never gives sound would hang here.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.silenceSeconds) {
+            guard self.phase == .starting, self.recorder === engine else { return }
+            self.cancel(message: "Microphone gave no sound, recording cancelled")
+        }
     }
 
     /// 16 kHz mono 16-bit: what whisper-server and `level` take.
@@ -366,12 +385,22 @@ final class DictationManager {
         return Data(bytes: samples, count: Int(output.frameLength) * 2)
     }
 
-    /// Stops the microphone; recordingEnded runs after the buffers already on their way to main.
+    /// Stops the microphone after a short tail; recordingEnded runs after the buffers already on their way to main.
+    /// engine.stop() drops the audio still in the pipeline (about 0.1 s) and the last syllable with it: a live
+    /// "Привіт, як справи" ended mid-word and came out "…справа". ffmpeg wrote that audio out on SIGINT.
+    /// A cancel stops at once.
+    /// ponytail: a fixed 0.3 s tail, it adds 0.3 s before the text; shorten it if the ends stay whole.
     private func stopRecording() {
-        guard let engine = recorder else { return }
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
-        DispatchQueue.main.async { self.recordingEnded() }
+        guard let engine = recorder, !stopping else { return }
+        stopping = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (cancelled ? 0 : Self.tailSeconds)) {
+            engine.stop()
+            engine.inputNode.removeTap(onBus: 0)
+            DispatchQueue.main.async {
+                self.stopping = false
+                self.recordingEnded()
+            }
+        }
     }
 
     private func recordingEnded() {
@@ -420,7 +449,7 @@ final class DictationManager {
         // ponytail: `-l en` also turns Ukrainian speech into English text. large-v3-turbo ignores `-tr`
         // (it was never trained to translate); a full large-v3 model with `-l auto -tr` translates better.
         let process = Self.shell(
-            "exec whisper-server --host \"$1\" --vad --vad-model \"$2\" -m \"$3\" -l \"$4\" -nt",
+            "exec whisper-server --host \"$1\" --vad --vad-model \"$2\" -m \"$3\" -l \"$4\" -nt -nlp",
             [Self.socket, Self.vadModel, model, language]
         )
         process.standardOutput = FileHandle.nullDevice
@@ -466,15 +495,15 @@ final class DictationManager {
         // ponytail: one pass, a second one costs 1.5 s. "auto" goes with the Ukrainian prompt: Whisper often
         // hears Ukrainian as Russian, and the prompt keeps the text Ukrainian, while English and Russian speech
         // stay as they are. A fixed `uk` breaks English instead ("Чеки гид статус").
+        // Whisper pads every recording to a 30 s window. A 15 s window (audio_ctx 768) took 0.75 s instead of
+        // 1.5 s but garbled short Ukrainian phrases in live use ("Праві текспра" for "Привіт, як справи"), so
+        // the whole window stays.
         let first = inference(wav, language: language, prompt: Self.prompt(language == "auto" ? "uk" : language))
         guard let json = first.json else { return ("", language, first.error) }
-        var spoken = language
-        if language == "auto" {
-            let probabilities = json["language_probabilities"] as? [String: Double] ?? [:]
-            spoken = probabilities.max { $0.value < $1.value }?.key ?? language
-            let top = probabilities.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key) \(String(format: "%.2f", $0.value))" }
-            logger.notice("Detected \(top.joined(separator: ", "), privacy: .public)")
-        }
+        // The server runs with -nlp: the probabilities of all languages cost 0.7 s. `language` still names the
+        // detected one, as a word: "ukrainian".
+        let spoken = language == "auto" ? json["language"] as? String ?? language : language
+        logger.notice("Language \(spoken, privacy: .public)")
         let cleaned = (json["text"] as? String ?? "")
             .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)

@@ -77,7 +77,7 @@ Click the <img src="docs/menu-icons/barkit.png" width="18" alt=""> BarKit icon i
 | <img src="docs/menu-icons/display.png" width="18" alt=""> | &nbsp;&nbsp;Keep Display On | Also stops the display from sleeping |
 | <img src="docs/menu-icons/powerplug.png" width="18" alt=""> | &nbsp;&nbsp;Turn On When Connected to Power | Starts Keep Awake on the adapter, ends it on battery |
 | <img src="docs/menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | Turns system-wide dictation on or off. The title shows the chosen key |
-| <img src="docs/menu-icons/slider.horizontal.3.png" width="18" alt=""> | &nbsp;&nbsp;Dictation Options | **Key**: F5, Right Option or Option-Space. **Language**: From Keyboard Layout or Detect from Speech |
+| <img src="docs/menu-icons/slider.horizontal.3.png" width="18" alt=""> | &nbsp;&nbsp;Dictation Options | **Key**: F5, Right Option or Option-Space. **Language**: From Keyboard Layout, Detect from Speech, or always Ukrainian, English or Russian |
 | <img src="docs/menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout |
 | <img src="docs/menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
 | <img src="docs/menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
@@ -158,8 +158,9 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 
 ### Notes
 
-- By default (**Dictation Options → Language → Detect from Speech**) Whisper detects the language from the speech (`-l auto`), whatever the keyboard layout, in one pass. It always goes with the Ukrainian prompt: Whisper often hears Ukrainian as Russian, and the prompt keeps the text Ukrainian, while English and Russian speech stay English and Russian. Very short phrases sometimes come out in the wrong language or alphabet. **Language** shows the language Whisper detected last, and the Dictation log lists its top three.
+- By default (**Dictation Options → Language → Detect from Speech**) Whisper detects the language from the speech (`-l auto`), whatever the keyboard layout, in one pass. It always goes with the Ukrainian prompt: Whisper often hears Ukrainian as Russian, and the prompt keeps the text Ukrainian, while English and Russian speech stay English and Russian. Short phrases often come out in the wrong language: about half of the live "Привіт, як справи" tries were heard as Russian ("Прави так справжі"). **Language** shows the language Whisper detected last. `whisper-server` runs with `-nlp`: the probabilities of all languages cost 0.7 s per recording.
 - With **From Keyboard Layout**, the layout at the first press of the dictation key sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian speech with an English layout also comes out as English text: Whisper translates it, with rougher wording. `large-v3-turbo` ignores Whisper's `-tr` translate flag. Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
+- **Ukrainian**, **English** or **Russian** fixes the language: no detection, so it is the fastest, and short phrases don't go to the wrong language. Speech in another language comes out garbled or translated: with Ukrainian, English speech gives "Чеки гид статус".
 - On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on. Right Option and Option-Space work without it. Right Option needs Accessibility permission.
 - Dictation does nothing: open the BarKit menu. The problem shows next to **Dictation (F5)**. Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "Dictation"'`
 

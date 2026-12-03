@@ -10,6 +10,7 @@ final class Settings {
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
         static let dictationDetectsLanguage = "dictationDetectsLanguage"
+        static let dictationLanguage = "dictationLanguage"
         static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
     }
 
@@ -54,10 +55,13 @@ final class Settings {
         set { defaults.set(newValue, forKey: Key.dictationKey) }
     }
 
-    var dictationDetectsLanguage: Bool {
-        // On by default: an unset key reads as true.
-        get { defaults.object(forKey: Key.dictationDetectsLanguage) as? Bool ?? true }
-        set { defaults.set(newValue, forKey: Key.dictationDetectsLanguage) }
+    /// "layout", "auto", "uk", "en" or "ru". Unset: the older on/off key, on (Detect from Speech) by default.
+    var dictationLanguage: String {
+        get {
+            defaults.string(forKey: Key.dictationLanguage)
+                ?? (defaults.object(forKey: Key.dictationDetectsLanguage) as? Bool ?? true ? "auto" : "layout")
+        }
+        set { defaults.set(newValue, forKey: Key.dictationLanguage) }
     }
 
     var capsLockSwitchesLayout: Bool {
