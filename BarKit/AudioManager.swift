@@ -230,6 +230,24 @@ final class AudioManager {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// True when the default input is a Bluetooth headset (Classic or LE). Its mic needs a warm-up after a cold start.
+    static func defaultInputIsBluetooth() -> Bool {
+        func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ value: inout T) -> Bool {
+            var address = AudioObjectPropertyAddress(
+                mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var size = UInt32(MemoryLayout<T>.size)
+            return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr
+        }
+        var deviceID = AudioDeviceID(kAudioObjectUnknown)
+        var transport: UInt32 = 0
+        guard read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultInputDevice, &deviceID),
+              read(deviceID, kAudioDevicePropertyTransportType, &transport) else { return false }
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
     private func readDefaultInputDeviceID() -> AudioDeviceID? {
         let systemObject = AudioObjectID(kAudioObjectSystemObject)
         var address = AudioObjectPropertyAddress(

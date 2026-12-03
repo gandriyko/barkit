@@ -319,6 +319,8 @@ final class DictationManager {
         language = detectsLanguage ? "auto" : Self.keyboardLanguage()
         logger.notice("Dictation language: \(self.language, privacy: .public)")
         if let problem = startServer() { return set(.idle, message: problem) }
+        let bluetooth = AudioManager.defaultInputIsBluetooth()
+        logger.notice("Dictation input is Bluetooth: \(bluetooth, privacy: .public)")
         // AVAudioEngine gives the first audio in about 0.2 s; ffmpeg took 0.3–0.9 s.
         // ponytail: a change of the input device during a recording stops the engine; the silence timeout
         // then cancels the recording.
@@ -336,9 +338,20 @@ final class DictationManager {
             // Each buffer goes to main in order, so the end of the recording arrives after its last bytes.
             DispatchQueue.main.async {
                 guard self.recorder === engine else { return }
+                let start = self.pcm.count
                 self.pcm.append(data)
-                if self.phase == .starting { // the level bars and a tick: speak now
-                    NSSound(named: "Tink")?.play()
+                // Bluetooth mics (AirPods) send ~0.7 s of zeros while they switch profile, so the tick waits for
+                // real sound. The built-in mic noise passes the threshold in ~0.05 s.
+                guard self.phase == .starting, Self.hasSound(self.pcm[start...]),
+                      !Self.hasSound(self.pcm[..<start]) else { return }
+                // After the zeros AirPods still distort speech that starts within ~1 s, so a Bluetooth input
+                // or a cold start (over 0.2 s of zeros, for a headset that is not Bluetooth) waits a bit more.
+                // The tick must play: with no output sound the AirPods mic turns to zeros again after ~3 s.
+                // ponytail: fixed 0.8 s from 4 test recordings and real use (0.5 s was not enough), raise it if first words still break.
+                let warmUp = bluetooth || start > 6400 ? 0.8 : 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + warmUp) {
+                    guard self.phase == .starting, self.recorder === engine else { return }
+                    NSSound(named: "Tink")?.play() // the level bars and a tick: speak now
                     self.set(.recording)
                 }
             }
@@ -564,6 +577,17 @@ final class DictationManager {
                 event?.post(tap: .cghidEventTap)
             }
         }
+    }
+
+    /// True when 16-bit little-endian PCM (starting on a sample boundary) has a sample above the zero-noise level.
+    static func hasSound(_ pcm: Data) -> Bool {
+        var index = pcm.startIndex
+        while index + 1 < pcm.endIndex {
+            let sample = Int16(bitPattern: UInt16(pcm[index]) | UInt16(pcm[index + 1]) << 8)
+            if abs(Int(sample)) > 30 { return true }
+            index += 2
+        }
+        return false
     }
 
     private static func whisperModel() -> String? {
