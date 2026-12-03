@@ -12,6 +12,10 @@ final class CapsLockLayoutSwitcher {
     /// HID usages: Caps Lock becomes F18, a key that Mac keyboards don't have.
     private static let capsLockUsage = 0x7_0000_0039
     private static let f18Usage = 0x7_0000_006D
+    private static let hotKeysDomain = "com.apple.symbolichotkeys" as CFString
+    private static let hotKeysKey = "AppleSymbolicHotKeys" as CFString
+    /// macOS's own combinations: Control-Space and Control-Option-Space.
+    private static let defaultHotKeys = ["60": [32, kVK_Space, 0x40000], "61": [32, kVK_Space, 0xC0000]]
 
     private let settings: Settings
     private let logger = Logger(subsystem: "com.barkit.app", category: "CapsLockLayout")
@@ -64,6 +68,7 @@ final class CapsLockLayoutSwitcher {
         self.tap = tap
         runLoopSource = source
         remap(on: true)
+        enableSystemShortcuts()
     }
 
     private func removeTap() {
@@ -94,16 +99,44 @@ final class CapsLockLayoutSwitcher {
         let mapping = on
             ? "[{\"HIDKeyboardModifierMappingSrc\":\(Self.capsLockUsage),\"HIDKeyboardModifierMappingDst\":\(Self.f18Usage)}]"
             : "[]"
+        run("/usr/bin/hidutil", ["property", "--set", "{\"UserKeyMapping\":\(mapping)}"])
+    }
+
+    private func run(_ path: String, _ arguments: [String]) {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/hidutil")
-        process.arguments = ["property", "--set", "{\"UserKeyMapping\":\(mapping)}"]
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
         process.standardOutput = FileHandle.nullDevice
         do {
             try process.run()
             process.waitUntilExit()
         } catch {
-            logger.error("Cannot run hidutil: \(error.localizedDescription, privacy: .public)")
+            logger.error("Cannot run \(path, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private func systemHotKeys() -> [String: Any] {
+        CFPreferencesAppSynchronize(Self.hotKeysDomain)
+        return CFPreferencesCopyAppValue(Self.hotKeysKey, Self.hotKeysDomain) as? [String: Any] ?? [:]
+    }
+
+    /// Turns on the input source shortcuts that selectNextLayout() presses, keeping the user's combinations.
+    /// macOS has no public API for this: activateSettings makes the change apply without logging out.
+    private func enableSystemShortcuts() {
+        var hotKeys = systemHotKeys()
+        var changed = false
+        for (id, parameters) in Self.defaultHotKeys {
+            var hotKey = hotKeys[id] as? [String: Any] ?? [:]
+            guard hotKey["enabled"] as? Bool != true else { continue }
+            hotKey["enabled"] = true
+            if hotKey["value"] == nil { hotKey["value"] = ["type": "standard", "parameters": parameters] as [String: Any] }
+            hotKeys[id] = hotKey
+            changed = true
+        }
+        guard changed else { return }
+        CFPreferencesSetAppValue(Self.hotKeysKey, hotKeys as CFDictionary, Self.hotKeysDomain)
+        CFPreferencesAppSynchronize(Self.hotKeysDomain)
+        run("/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings", ["-u"])
     }
 
     private func selectNextLayout() {
@@ -125,11 +158,8 @@ final class CapsLockLayoutSwitcher {
 
     /// Returns false when the shortcut is off in System Settings → Keyboard → Keyboard Shortcuts.
     private func pressSystemShortcut(_ id: String) -> Bool {
-        let domain = "com.apple.symbolichotkeys" as CFString
-        CFPreferencesAppSynchronize(domain)
         // The parameters are character, key code and modifiers.
-        guard let hotKeys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString, domain) as? [String: Any],
-              let hotKey = hotKeys[id] as? [String: Any],
+        guard let hotKey = systemHotKeys()[id] as? [String: Any],
               hotKey["enabled"] as? Bool == true,
               let parameters = (hotKey["value"] as? [String: Any])?["parameters"] as? [Int],
               parameters.count == 3 else { return false }
