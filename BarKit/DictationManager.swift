@@ -29,6 +29,12 @@ final class DictationManager {
     private static let rightOptionMask: UInt = 0x40
     /// A safety cap for a forgotten recording.
     private static let maxSeconds = 300
+    /// A recording with no speech for this long after the start is cancelled.
+    private static let silenceSeconds: TimeInterval = 5
+    /// A recording with this much silence after speech is cancelled too.
+    private static let silenceAfterSpeechSeconds: TimeInterval = 10
+    /// The level (see `level`) that counts as speech: about -38 dB. Raise it for a noisy room or a loud mic.
+    private static let speechLevel: Float = 0.3
     private static let modelDir = NSHomeDirectory() + "/.local/share/whisper-cpp"
     private static let vadModel = modelDir + "/vad/ggml-silero-v6.2.0.bin"
     /// whisper-server listens here while a recording is in work. A Unix socket path is at most 104 bytes.
@@ -54,6 +60,8 @@ final class DictationManager {
     private var language = "uk"
     /// Set when dictation is turned off during a recording or a transcription: the text is thrown away.
     private var cancelled = false
+    /// Shown when a cancelled recording ends, nil for a silent cancel.
+    private var cancelMessage: String?
     /// Main thread only: the recorded 16 kHz mono 16-bit audio.
     private var pcm = Data()
     private static let levelCount = 6
@@ -167,9 +175,10 @@ final class DictationManager {
     }
 
     /// Stops the current recording or transcription without typing anything.
-    private func cancel() {
-        guard phase != .idle else { return }
+    private func cancel(message: String? = nil) {
+        guard phase != .idle, !cancelled else { return }
         cancelled = true
+        cancelMessage = message
         recorder?.interrupt() // recordingEnded sees the flag and drops the audio
     }
 
@@ -195,11 +204,29 @@ final class DictationManager {
         levelTimer = nil
         levels = [Float](repeating: 0, count: Self.levelCount)
         guard phase == .recording else { return }
+        let start = Date()
+        var heard = false
+        var lastSpeech = start
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self else { return }
+            let level = Self.level(self.pcm)
             self.levels.removeFirst()
-            self.levels.append(Self.level(self.pcm))
+            self.levels.append(level)
             self.onLevels?()
+            let now = Date()
+            if level >= Self.speechLevel {
+                if !heard {
+                    self.logger.notice("Speech heard at \(now.timeIntervalSince(start), format: .fixed(precision: 2)) s, level \(level, format: .fixed(precision: 2))")
+                }
+                heard = true
+                lastSpeech = now
+            }
+            // A forgotten recording: drop it, so the text doesn't land in whatever app is in front by then.
+            if !heard, now.timeIntervalSince(start) > Self.silenceSeconds {
+                self.cancel(message: "No speech heard, recording cancelled")
+            } else if heard, now.timeIntervalSince(lastSpeech) > Self.silenceAfterSpeechSeconds {
+                self.cancel(message: "Silence after speech, recording cancelled")
+            }
         }
         // .common: the icon keeps moving while the menu is open.
         RunLoop.main.add(timer, forMode: .common)
@@ -266,7 +293,8 @@ final class DictationManager {
             cancelled = false
             pcm = Data()
             stopServer()
-            return set(.idle)
+            defer { cancelMessage = nil }
+            return set(.idle, message: cancelMessage)
         }
         logger.notice("ffmpeg exited \(status), \(self.pcm.count) bytes, stderr: \(Self.tail(error), privacy: .public)")
         // ffmpeg exits with 255 after SIGINT and with 0 when it reaches the time limit.
