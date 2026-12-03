@@ -53,6 +53,14 @@ final class DictationManager {
     private var keyMonitor: Any?
     /// True while the right Option key is down and no other key was pressed with it.
     private var rightOptionAlone = false
+    /// A press shorter than this is a tap: the recording goes on until the next tap. A longer one is
+    /// push-to-talk: the release stops the recording.
+    private static let holdSeconds: TimeInterval = 0.4
+    /// When the current press started a recording; nil when it didn't. A key repeat during the hold doesn't
+    /// stop the recording.
+    private var pressStart: Date?
+    /// The current press came during a recording: its release stops it.
+    private var stopOnRelease = false
     private var recorder: Process?
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
@@ -101,15 +109,28 @@ final class DictationManager {
         set { settings.dictationDetectsLanguage = newValue }
     }
 
+    /// Off: each press toggles the recording. On: a held key records until its release, a tap still toggles.
+    var pushToTalk: Bool {
+        get { settings.dictationPushToTalk }
+        set {
+            settings.dictationPushToTalk = newValue
+            pressStart = nil
+            stopOnRelease = false
+        }
+    }
+
     init(settings: Settings) {
         self.settings = settings
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
-            guard let context else { return noErr }
+        var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context else { return noErr }
             let manager = Unmanaged<DictationManager>.fromOpaque(context).takeUnretainedValue()
-            DispatchQueue.main.async { manager.toggle() }
+            let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            DispatchQueue.main.async { pressed ? manager.keyPressed() : manager.keyReleased() }
             return noErr
-        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        }, specs.count, &specs, Unmanaged.passUnretained(self).toOpaque(), nil)
         Self.killLeftoverServer()
         if isEnabled { requestPermissions() }
         updateHotKey()
@@ -167,19 +188,27 @@ final class DictationManager {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
         rightOptionAlone = false
+        pressStart = nil
+        stopOnRelease = false
     }
 
-    /// The right Option key alone toggles on release. Right Option with another key (ґ, —) does nothing.
+    /// Without push-to-talk the right Option key alone toggles on release. With it, the key works like the
+    /// other keys. Right Option with another key (ґ, —) is typing: a recording its press started is dropped
+    /// without a sound, and its release does nothing.
     private func rightOptionEvent(_ event: NSEvent) {
         guard event.type == .flagsChanged, event.keyCode == UInt16(kVK_RightOption) else {
+            if rightOptionAlone, pressStart != nil { cancel() }
             rightOptionAlone = false
+            pressStart = nil
+            stopOnRelease = false
             return
         }
         if event.modifierFlags.rawValue & Self.rightOptionMask != 0 {
             rightOptionAlone = true
-        } else if rightOptionAlone {
+            if pushToTalk { keyPressed() }
+        } else {
+            if rightOptionAlone { pushToTalk ? keyReleased() : toggle() }
             rightOptionAlone = false
-            toggle()
         }
     }
 
@@ -196,6 +225,32 @@ final class DictationManager {
         case .idle: record()
         case .starting, .recording: recorder?.interrupt() // SIGINT: ffmpeg finishes the file and exits
         case .transcribing: break
+        }
+    }
+
+    /// Push-to-talk: a press while idle starts a recording; a press during one stops it on release.
+    private func keyPressed() {
+        guard pushToTalk else { return toggle() }
+        switch phase {
+        case .idle:
+            record()
+            pressStart = phase == .idle ? nil : Date()
+        case .starting, .recording: if pressStart == nil { stopOnRelease = true }
+        case .transcribing: break
+        }
+    }
+
+    /// The release of a held key (push-to-talk) or of the stopping tap ends the recording.
+    private func keyReleased() {
+        guard pushToTalk else { return }
+        let held = pressStart.map { Date().timeIntervalSince($0) >= Self.holdSeconds } ?? false
+        defer { pressStart = nil; stopOnRelease = false }
+        guard held || stopOnRelease else { return }
+        switch phase {
+        // No audio yet: nothing to transcribe.
+        case .starting: cancel()
+        case .recording: recorder?.interrupt() // SIGINT: ffmpeg finishes the file and exits
+        case .idle, .transcribing: break
         }
     }
 
