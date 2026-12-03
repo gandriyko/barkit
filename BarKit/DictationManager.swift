@@ -25,6 +25,31 @@ final class DictationManager {
         }
     }
 
+    /// The Whisper model. BarKit downloads the chosen one when it is missing.
+    enum Model: String, CaseIterable {
+        case fast = "ggml-large-v3-turbo.bin"
+        case accurate = "ggml-large-v3.bin"
+
+        var title: String {
+            switch self {
+            case .fast: "Fast (large-v3-turbo, 1.6 GB)"
+            case .accurate: "Accurate (large-v3, 3.1 GB)"
+            }
+        }
+
+        /// The download's size, for its progress.
+        var bytes: Int64 {
+            switch self {
+            case .fast: 1_624_555_275
+            case .accurate: 3_095_033_483
+            }
+        }
+
+        var path: String { DictationManager.modelDir + "/" + rawValue }
+        var url: String { "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + rawValue }
+        var isDownloaded: Bool { FileManager.default.fileExists(atPath: path) }
+    }
+
     /// NX_DEVICERALTKEYMASK: the right Option key in NSEvent.modifierFlags.rawValue.
     private static let rightOptionMask: UInt = 0x40
     /// A safety cap for a forgotten recording.
@@ -35,7 +60,7 @@ final class DictationManager {
     private static let silenceAfterSpeechSeconds: TimeInterval = 10
     /// The level (see `level`) that counts as speech: about -38 dB. Raise it for a noisy room or a loud mic.
     private static let speechLevel: Float = 0.3
-    private static let modelDir = NSHomeDirectory() + "/.local/share/whisper-cpp"
+    fileprivate static let modelDir = NSHomeDirectory() + "/.local/share/whisper-cpp"
     private static let vadModel = modelDir + "/vad/ggml-silero-v6.2.0.bin"
     /// whisper-server listens here while a recording is in work. A Unix socket path is at most 104 bytes.
     private static let socket = NSTemporaryDirectory() + "barkit-whisper.sock"
@@ -93,7 +118,12 @@ final class DictationManager {
         get { settings.dictationEnabled }
         set {
             settings.dictationEnabled = newValue
-            if newValue { requestPermissions() } else { cancel() }
+            if newValue {
+                requestPermissions()
+                downloadIfMissing()
+            } else {
+                cancel()
+            }
             updateHotKey()
         }
     }
@@ -113,6 +143,63 @@ final class DictationManager {
         set { settings.dictationLanguage = newValue }
     }
 
+    var model: Model {
+        get { settings.dictationModel.flatMap(Model.init) ?? .fast }
+        set {
+            settings.dictationModel = newValue.rawValue
+            downloadIfMissing()
+        }
+    }
+
+    /// 0...1 while a model downloads, nil otherwise.
+    private(set) var downloadProgress: Double?
+    /// The model being downloaded.
+    private(set) var downloading: Model?
+    private var downloadTimer: Timer?
+
+    /// Downloads the chosen model when it is missing, one at a time; a broken download resumes (`-C -`).
+    /// Dictation goes on meanwhile with a model already here.
+    func downloadIfMissing() {
+        let model = self.model
+        guard isEnabled, !model.isDownloaded, downloading == nil else { return }
+        let process = Self.shell(
+            "mkdir -p \"$(dirname \"$1\")\" && curl -fsSL -C - -o \"$1.part\" \"$2\" && mv \"$1.part\" \"$1\"",
+            [model.path, model.url]
+        )
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { process in
+            DispatchQueue.main.async { self.downloadEnded(model, process.terminationStatus) }
+        }
+        do { try process.run() } catch { return report("Cannot download the model: \(error.localizedDescription)") }
+        logger.notice("Downloading \(model.rawValue, privacy: .public)")
+        downloading = model
+        downloadProgress = 0
+        downloadTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            let size = (try? FileManager.default.attributesOfItem(atPath: model.path + ".part"))?[.size] as? Int64 ?? 0
+            self?.downloadProgress = min(Double(size) / Double(model.bytes), 1)
+            self?.onStateChange?()
+        }
+        onStateChange?()
+    }
+
+    private func downloadEnded(_ model: Model, _ status: Int32) {
+        logger.notice("Download of \(model.rawValue, privacy: .public) ended: \(status)")
+        downloadTimer?.invalidate()
+        downloadTimer = nil
+        downloading = nil
+        downloadProgress = nil
+        if status != 0 { return report("Model download failed (\(status)), choose it again to retry") }
+        onStateChange?()
+        downloadIfMissing() // the choice may have changed meanwhile
+    }
+
+    /// Shows a download problem in the menu; during a recording only the log gets it.
+    private func report(_ problem: String) {
+        logger.error("\(problem, privacy: .public)")
+        if phase == .idle { set(.idle, message: problem) } else { onStateChange?() }
+    }
+
     init(settings: Settings) {
         self.settings = settings
         var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
@@ -126,7 +213,10 @@ final class DictationManager {
             return noErr
         }, specs.count, &specs, Unmanaged.passUnretained(self).toOpaque(), nil)
         Self.killLeftoverServer()
-        if isEnabled { requestPermissions() }
+        if isEnabled {
+            requestPermissions()
+            downloadIfMissing()
+        }
         updateHotKey()
     }
 
@@ -444,7 +534,9 @@ final class DictationManager {
 
     /// Starts whisper-server with the model; it loads while the user speaks. Returns a problem or nil.
     private func startServer() -> String? {
-        guard let model = Self.whisperModel() else { return "No Whisper model in ~/.local/share/whisper-cpp" }
+        guard let model = whisperModel() else {
+            return downloading == nil ? "No Whisper model in ~/.local/share/whisper-cpp" : "Downloading the Whisper model, try again later"
+        }
         try? FileManager.default.removeItem(atPath: Self.socket)
         // ponytail: `-l en` also turns Ukrainian speech into English text. large-v3-turbo ignores `-tr`
         // (it was never trained to translate); a full large-v3 model with `-l auto -tr` translates better.
@@ -598,13 +690,15 @@ final class DictationManager {
         return false
     }
 
-    private static func whisperModel() -> String? {
-        let turbo = modelDir + "/ggml-large-v3-turbo.bin"
-        if FileManager.default.fileExists(atPath: turbo) { return turbo }
-        let any = (try? FileManager.default.contentsOfDirectory(atPath: modelDir))?
+    /// The chosen model; while it downloads, another one already here.
+    private func whisperModel() -> String? {
+        if model.isDownloaded { return model.path }
+        downloadIfMissing()
+        if let other = Model.allCases.first(where: \.isDownloaded) { return other.path }
+        let any = (try? FileManager.default.contentsOfDirectory(atPath: Self.modelDir))?
             .sorted()
             .first { $0.hasPrefix("ggml-") && $0.hasSuffix(".bin") }
-        return any.map { modelDir + "/" + $0 }
+        return any.map { Self.modelDir + "/" + $0 }
     }
 
     private static func shell(_ script: String, _ arguments: [String]) -> Process {

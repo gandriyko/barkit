@@ -11,6 +11,7 @@ final class Settings {
         static let dictationKey = "dictationKey"
         static let dictationDetectsLanguage = "dictationDetectsLanguage"
         static let dictationLanguage = "dictationLanguage"
+        static let dictationModel = "dictationModel"
         static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
     }
 
@@ -62,6 +63,12 @@ final class Settings {
                 ?? (defaults.object(forKey: Key.dictationDetectsLanguage) as? Bool ?? true ? "auto" : "layout")
         }
         set { defaults.set(newValue, forKey: Key.dictationLanguage) }
+    }
+
+    /// The Whisper model file name in ~/.local/share/whisper-cpp; nil for the default.
+    var dictationModel: String? {
+        get { defaults.string(forKey: Key.dictationModel) }
+        set { defaults.set(newValue, forKey: Key.dictationModel) }
     }
 
     var capsLockSwitchesLayout: Bool {

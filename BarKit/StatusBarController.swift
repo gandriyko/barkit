@@ -19,6 +19,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return item
     }
     private let dictationLanguageItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
+    private let dictationModelItem = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
+    private let dictationModelItems = DictationManager.Model.allCases.map { model in
+        let item = NSMenuItem(title: model.title, action: #selector(selectDictationModel), keyEquivalent: "")
+        item.representedObject = model.rawValue
+        return item
+    }
     /// representedObject: DictationManager.languageMode. A nil mode is the separator.
     private let dictationLanguageItems = [
         ("From Keyboard Layout", "layout"), ("Detect from Speech", "auto"), ("", nil),
@@ -230,6 +236,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationOptionsItem.submenu = NSMenu(title: "Dictation Options")
         dictationOptionsItem.submenu?.addItem(dictationKeyItem)
         dictationOptionsItem.submenu?.addItem(dictationLanguageItem)
+        dictationModelItem.submenu = NSMenu(title: "Model")
+        dictationModelItem.image = Self.symbol("cpu", "Model")
+        for item in dictationModelItems {
+            item.target = self
+            dictationModelItem.submenu?.addItem(item)
+        }
+        dictationOptionsItem.submenu?.addItem(dictationModelItem)
         dictationOptionsItem.indentationLevel = 1
         dictationOptionsItem.image = Self.symbol("slider.horizontal.3", "Dictation Options")
         menu.addItem(dictationOptionsItem)
@@ -570,6 +583,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         for item in dictationLanguageItems {
             item.state = item.representedObject as? String == dictationManager.languageMode ? .on : .off
         }
+        for item in dictationModelItems {
+            guard let model = (item.representedObject as? String).flatMap(DictationManager.Model.init) else { continue }
+            item.state = model == dictationManager.model ? .on : .off
+            let progress = dictationManager.downloading == model ? dictationManager.downloadProgress : nil
+            item.title = progress.map { "\(model.title) — downloading \(Int($0 * 100))%" } ?? model.title
+        }
         // Shows when Detect from Speech picks the wrong language.
         // A code ("uk") from the keyboard layout, a word ("ukrainian") from Detect from Speech.
         let last = dictationManager.lastLanguage.map { Locale(identifier: "en").localizedString(forLanguageCode: $0) ?? $0.capitalized }
@@ -610,6 +629,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func selectDictationKey(_ sender: NSMenuItem) {
         guard let key = (sender.representedObject as? String).flatMap(DictationManager.Key.init) else { return }
         dictationManager.key = key
+        updateDictationItem()
+    }
+
+    @objc private func selectDictationModel(_ sender: NSMenuItem) {
+        guard let model = (sender.representedObject as? String).flatMap(DictationManager.Model.init) else { return }
+        dictationManager.model = model
         updateDictationItem()
     }
 

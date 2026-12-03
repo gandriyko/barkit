@@ -77,7 +77,7 @@ Click the <img src="docs/menu-icons/barkit.png" width="18" alt=""> BarKit icon i
 | <img src="docs/menu-icons/display.png" width="18" alt=""> | &nbsp;&nbsp;Keep Display On | Also stops the display from sleeping |
 | <img src="docs/menu-icons/powerplug.png" width="18" alt=""> | &nbsp;&nbsp;Turn On When Connected to Power | Starts Keep Awake on the adapter, ends it on battery |
 | <img src="docs/menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | Turns system-wide dictation on or off. The title shows the chosen key |
-| <img src="docs/menu-icons/slider.horizontal.3.png" width="18" alt=""> | &nbsp;&nbsp;Dictation Options | **Key**: F5, Right Option or Option-Space. **Language**: From Keyboard Layout, Detect from Speech, or always Ukrainian, English or Russian |
+| <img src="docs/menu-icons/slider.horizontal.3.png" width="18" alt=""> | &nbsp;&nbsp;Dictation Options | **Key**: F5, Right Option or Option-Space. **Language**: From Keyboard Layout, Detect from Speech, or always Ukrainian, English or Russian. **Model**: Fast (large-v3-turbo) or Accurate (large-v3); BarKit downloads a missing one |
 | <img src="docs/menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout |
 | <img src="docs/menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
 | <img src="docs/menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
@@ -99,7 +99,7 @@ Dictation runs everything on this Mac, offline. BarKit records the microphone it
 | What | Where BarKit looks | Size |
 |---|---|---|
 | `whisper-server` and `whisper-cli` from `whisper-cpp` (speech to text) | `PATH`, `/opt/homebrew/bin`, `/usr/local/bin` | Homebrew |
-| Whisper model `ggml-large-v3-turbo.bin` | `~/.local/share/whisper-cpp/` (any other `ggml-*.bin` there also works) | 1.6 GB |
+| Whisper model: `ggml-large-v3-turbo.bin` (**Fast**, the default) or `ggml-large-v3.bin` (**Accurate**). BarKit downloads the chosen one from Hugging Face when it is missing | `~/.local/share/whisper-cpp/` (any other `ggml-*.bin` there also works) | 1.6 GB / 3.1 GB |
 | [Silero VAD](https://github.com/snakers4/silero-vad) model `ggml-silero-v6.2.0.bin` (voice activity detection: cuts silence and pauses before Whisper, so a recording without speech types nothing) | `~/.local/share/whisper-cpp/vad/` | under 1 MB |
 
 ### Install (an AI agent can run these steps as is)
@@ -112,7 +112,7 @@ Every step is safe to run again: it skips what is already in place.
    brew list whisper-cpp >/dev/null 2>&1 || brew install whisper-cpp
    ```
 
-2. Download the Whisper model (1.6 GB, a few minutes):
+2. Download the Whisper model (1.6 GB, a few minutes). BarKit also does this by itself when Dictation is on, and shows the progress in **Dictation Options → Model**:
 
    ```zsh
    test -s ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin || curl -fL --create-dirs \
@@ -161,6 +161,7 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 - By default (**Dictation Options → Language → Detect from Speech**) Whisper detects the language from the speech (`-l auto`), whatever the keyboard layout, in one pass. It always goes with the Ukrainian prompt: Whisper often hears Ukrainian as Russian, and the prompt keeps the text Ukrainian, while English and Russian speech stay English and Russian. Short phrases often come out in the wrong language: about half of the live "Привіт, як справи" tries were heard as Russian ("Прави так справжі"). **Language** shows the language Whisper detected last. `whisper-server` runs with `-nlp`: the probabilities of all languages cost 0.7 s per recording.
 - With **From Keyboard Layout**, the layout at the first press of the dictation key sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian speech with an English layout also comes out as English text: Whisper translates it, with rougher wording. `large-v3-turbo` ignores Whisper's `-tr` translate flag. Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
 - **Ukrainian**, **English** or **Russian** fixes the language: no detection, so it is the fastest, and short phrases don't go to the wrong language. Speech in another language comes out garbled or translated: with Ukrainian, English speech gives "Чеки гид статус".
+- **Dictation Options → Model**: **Fast** (large-v3-turbo) takes about 0.8 s for a short phrase and 1.9 GB of memory while a recording is in work. **Accurate** (large-v3) writes technical terms better ("git status" instead of "дзецтейтіс"), takes 1.1–1.3 s (2.3 s for a 12 s phrase) and 3.5 GB. The memory is used only from the key press until the text is typed: `whisper-server` stops after each recording. A missing model downloads in the background (`curl -C -` resumes a broken download); dictation goes on with the model already there until it is done.
 - On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on. Right Option and Option-Space work without it. Right Option needs Accessibility permission.
 - Dictation does nothing: open the BarKit menu. The problem shows next to **Dictation (F5)**. Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "Dictation"'`
 
