@@ -88,18 +88,17 @@ Click the <img src="docs/menu-icons/barkit.png" width="18" alt=""> BarKit icon i
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
 - A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
-- **Dictation**: press the dictation key to start recording and again to stop. The key is <kbd>F5</kbd> by default; **Dictation Options → Key** changes it to <kbd>Right ⌥</kbd> or <kbd>⌥</kbd> <kbd>Space</kbd>. Right Option counts only when pressed and released alone: Right Option with another key types as usual. **Dictation Options → Push-to-Talk** (off by default) adds holding: hold the key while you speak, and the release stops the recording. A press shorter than 0.4 s stays a tap that starts or stops it. Start speaking after the tick: the microphone needs 0.4–0.8 s to start. With Push-to-Talk, Right Option starts recording on its press; with another key it types as usual and the recording is dropped without a sound. BarKit types the text into the frontmost app as key events about a second after the recording stops: the model loads while you speak. The clipboard stays untouched. BarKit drops the final period that Whisper adds. A forgotten recording is dropped without typing anything: after 5 seconds with no speech from the start, or after 10 seconds of silence after speech. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item. While Dictation is on and Microphone or Accessibility is not allowed, the item shows a yellow warning icon and names the missing permission, and an item below it opens that permission's settings.
+- **Dictation**: press the dictation key to start recording and again to stop. The key is <kbd>F5</kbd> by default; **Dictation Options → Key** changes it to <kbd>Right ⌥</kbd> or <kbd>⌥</kbd> <kbd>Space</kbd>. Right Option counts only when pressed and released alone: Right Option with another key types as usual. **Dictation Options → Push-to-Talk** (off by default) adds holding: hold the key while you speak, and the release stops the recording. A press shorter than 0.4 s stays a tap that starts or stops it. Start speaking after the tick: the microphone needs about 0.2 s to start (a Bluetooth headset longer). With Push-to-Talk, Right Option starts recording on its press; with another key it types as usual and the recording is dropped without a sound. BarKit types the text into the frontmost app as key events about a second after the recording stops: the model loads while you speak. The clipboard stays untouched. BarKit drops the final period that Whisper adds. A forgotten recording is dropped without typing anything: after 5 seconds with no speech from the start, or after 10 seconds of silence after speech. Recording stops by itself after 5 minutes. Problems (no speech, missing tools) show next to the menu item. While Dictation is on and Microphone or Accessibility is not allowed, the item shows a yellow warning icon and names the missing permission, and an item below it opens that permission's settings.
 - **Switch Layout with Caps Lock**: macOS's own Caps Lock and 🌐 switching waits to tell a tap from a hold and misses presses during fast typing. BarKit remaps Caps Lock to F18 with `hidutil` and switches the layout itself. It does this by pressing a system shortcut: **Select the previous input source** with two layouts, **Select next source in Input menu** with more. BarKit turns both on in **System Settings → Keyboard → Keyboard Shortcuts → Input Sources** (by default <kbd>⌃</kbd> <kbd>Space</kbd> and <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>Space</kbd>, your own combinations are kept) and leaves them on. This way **Automatically switch to a document's input source** records the switch, and Finder's rename field stays in the chosen layout. Without the shortcut, BarKit selects the layout directly. Caps Lock no longer turns on capital letters; use Shift. BarKit removes the remap when you turn the item off or quit BarKit. It cycles through the layouts in **System Settings → Keyboard → Input Sources** and needs Accessibility permission. Without it, the item shows a yellow warning icon.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
 
 ## Dictation setup
 
-Dictation runs everything on this Mac, offline. It needs four things:
+Dictation runs everything on this Mac, offline. BarKit records the microphone itself (AVAudioEngine). It needs three things:
 
 | What | Where BarKit looks | Size |
 |---|---|---|
-| `ffmpeg` (records the microphone) | `PATH`, `/opt/homebrew/bin`, `/usr/local/bin` | Homebrew |
-| `whisper-server` and `whisper-cli` from `whisper-cpp` (speech to text) | same | Homebrew |
+| `whisper-server` and `whisper-cli` from `whisper-cpp` (speech to text) | `PATH`, `/opt/homebrew/bin`, `/usr/local/bin` | Homebrew |
 | Whisper model `ggml-large-v3-turbo.bin` | `~/.local/share/whisper-cpp/` (any other `ggml-*.bin` there also works) | 1.6 GB |
 | [Silero VAD](https://github.com/snakers4/silero-vad) model `ggml-silero-v6.2.0.bin` (voice activity detection: cuts silence and pauses before Whisper, so a recording without speech types nothing) | `~/.local/share/whisper-cpp/vad/` | under 1 MB |
 
@@ -107,10 +106,9 @@ Dictation runs everything on this Mac, offline. It needs four things:
 
 Every step is safe to run again: it skips what is already in place.
 
-1. Install the programs. No `brew`? Install Homebrew first from https://brew.sh
+1. Install whisper.cpp. No `brew`? Install Homebrew first from https://brew.sh
 
    ```zsh
-   brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
    brew list whisper-cpp >/dev/null 2>&1 || brew install whisper-cpp
    ```
 
@@ -134,7 +132,7 @@ Every step is safe to run again: it skips what is already in place.
 
    ```zsh
    t=$(mktemp -d) && say -o "$t/check.aiff" "Testing BarKit dictation" \
-     && ffmpeg -loglevel error -y -i "$t/check.aiff" -ar 16000 -ac 1 "$t/check.wav" \
+     && afconvert -f WAVE -d LEI16@16000 -c 1 "$t/check.aiff" "$t/check.wav" \
      && whisper-cli --vad --vad-model ~/.local/share/whisper-cpp/vad/ggml-silero-v6.2.0.bin \
           -m ~/.local/share/whisper-cpp/ggml-large-v3-turbo.bin -l en -nt -np -f "$t/check.wav" 2>/dev/null
    ```
@@ -177,6 +175,6 @@ Scripts/
 docs/menu-icons/   Menu icon images for this README
 ```
 
-The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation runs the Homebrew tools `ffmpeg` and `whisper-server` (through `curl` on a Unix socket). The Caps Lock layout switch runs the system `hidutil`.
+The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation records with AVAudioEngine and runs the Homebrew `whisper-server` (through `curl` on a Unix socket). The Caps Lock layout switch runs the system `hidutil`.
 
 **App icon.** The source is `BarKit/AppIcon.svg`. After editing it, run `./Scripts/make-icon.sh` to regenerate `BarKit.icns` and `AppIcon-source.png`.

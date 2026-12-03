@@ -4,12 +4,12 @@ import Carbon.HIToolbox
 import OSLog
 
 /// Global dictation: the dictation key (F5, right Option or Option-Space) starts recording, the key again transcribes the speech locally with whisper.cpp
-/// and types the text into the frontmost app. ffmpeg, whisper.cpp and the models come from Homebrew and
+/// and types the text into the frontmost app. whisper.cpp and the models come from Homebrew and
 /// ~/.local/share/whisper-cpp, the same setup as Herdr's status-copy dictation.
 /// ponytail: whole recording at the end. Streaming chunks while speaking was tried and dropped: Whisper
 /// loses and garbles words on short pieces, and pauses inside words ("текст", "п'ять") cut them.
 final class DictationManager {
-    /// `starting` lasts until the microphone gives its first audio, about 0.3 s: speech before that is lost.
+    /// `starting` lasts until the microphone gives its first audio, about 0.2 s: speech before that is lost.
     enum Phase { case idle, starting, recording, transcribing }
 
     /// The key that starts and stops a recording.
@@ -61,7 +61,7 @@ final class DictationManager {
     private var pressStart: Date?
     /// The current press came during a recording: its release stops it.
     private var stopOnRelease = false
-    private var recorder: Process?
+    private var recorder: AVAudioEngine?
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
     /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
@@ -217,13 +217,13 @@ final class DictationManager {
         guard phase != .idle, !cancelled else { return }
         cancelled = true
         cancelMessage = message
-        recorder?.interrupt() // recordingEnded sees the flag and drops the audio
+        stopRecording() // recordingEnded sees the flag and drops the audio
     }
 
     private func toggle() {
         switch phase {
         case .idle: record()
-        case .starting, .recording: recorder?.interrupt() // SIGINT: ffmpeg finishes the file and exits
+        case .starting, .recording: stopRecording()
         case .transcribing: break
         }
     }
@@ -249,7 +249,7 @@ final class DictationManager {
         switch phase {
         // No audio yet: nothing to transcribe.
         case .starting: cancel()
-        case .recording: recorder?.interrupt() // SIGINT: ffmpeg finishes the file and exits
+        case .recording: stopRecording()
         case .idle, .transcribing: break
         }
     }
@@ -286,7 +286,9 @@ final class DictationManager {
                 lastSpeech = now
             }
             // A forgotten recording: drop it, so the text doesn't land in whatever app is in front by then.
-            if !heard, now.timeIntervalSince(start) > Self.silenceSeconds {
+            if now.timeIntervalSince(start) > TimeInterval(Self.maxSeconds) {
+                self.stopRecording()
+            } else if !heard, now.timeIntervalSince(start) > Self.silenceSeconds {
                 self.cancel(message: "No speech heard, recording cancelled")
             } else if heard, now.timeIntervalSince(lastSpeech) > Self.silenceAfterSpeechSeconds {
                 self.cancel(message: "Silence after speech, recording cancelled")
@@ -317,41 +319,70 @@ final class DictationManager {
         language = detectsLanguage ? "auto" : Self.keyboardLanguage()
         logger.notice("Dictation language: \(self.language, privacy: .public)")
         if let problem = startServer() { return set(.idle, message: problem) }
-        // `exec` replaces sh with ffmpeg, so interrupt() reaches ffmpeg itself.
-        let process = Self.shell(
-            "exec ffmpeg -nostdin -hide_banner -loglevel error -f avfoundation -i :default -t \(Self.maxSeconds) -ar 16000 -ac 1 -f s16le -flush_packets 1 -",
-            []
-        )
-        let output = Pipe(), errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        do { try process.run() } catch {
+        // AVAudioEngine gives the first audio in about 0.2 s; ffmpeg took 0.3–0.9 s.
+        // ponytail: a change of the input device during a recording stops the engine; the silence timeout
+        // then cancels the recording.
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.inputFormat(forBus: 0)
+        guard format.sampleRate > 0,
+              let converter = AVAudioConverter(from: format, to: Self.pcmFormat) else {
             stopServer()
-            return set(.idle, message: "ffmpeg not found: brew install ffmpeg")
+            return set(.idle, message: "Recording failed: no microphone")
         }
-        recorder = process
-        pcm = Data()
-        set(.starting)
-        DispatchQueue.global().async {
-            // Each read goes to main in order, so the end of the recording arrives after its last bytes.
-            while true {
-                let data = output.fileHandleForReading.availableData
-                if data.isEmpty { break }
-                DispatchQueue.main.async {
-                    self.pcm.append(data)
-                    if self.phase == .starting { // the level bars and a tick: speak now
-                        NSSound(named: "Tink")?.play()
-                        self.set(.recording)
-                    }
+        converter.downmix = true
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            let data = Self.convert(buffer, converter)
+            // Each buffer goes to main in order, so the end of the recording arrives after its last bytes.
+            DispatchQueue.main.async {
+                guard self.recorder === engine else { return }
+                self.pcm.append(data)
+                if self.phase == .starting { // the level bars and a tick: speak now
+                    NSSound(named: "Tink")?.play()
+                    self.set(.recording)
                 }
             }
-            process.waitUntilExit()
-            let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            DispatchQueue.main.async { self.recordingEnded(process.terminationStatus, error) }
         }
+        do { try engine.start() } catch {
+            input.removeTap(onBus: 0)
+            stopServer()
+            return set(.idle, message: "Recording failed: \(error.localizedDescription)")
+        }
+        recorder = engine
+        pcm = Data()
+        set(.starting)
     }
 
-    private func recordingEnded(_ status: Int32, _ error: String) {
+    /// 16 kHz mono 16-bit: what whisper-server and `level` take.
+    private static let pcmFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true)!
+
+    /// One microphone buffer as 16 kHz mono 16-bit PCM. The converter keeps the resampler's state between buffers.
+    private static func convert(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter) -> Data {
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * 16000 / buffer.format.sampleRate) + 16
+        guard let output = AVAudioPCMBuffer(pcmFormat: pcmFormat, frameCapacity: capacity) else { return Data() }
+        var fed = false
+        converter.convert(to: output, error: nil) { _, status in
+            if fed {
+                status.pointee = .noDataNow
+                return nil
+            }
+            fed = true
+            status.pointee = .haveData
+            return buffer
+        }
+        guard let samples = output.int16ChannelData?[0] else { return Data() }
+        return Data(bytes: samples, count: Int(output.frameLength) * 2)
+    }
+
+    /// Stops the microphone; recordingEnded runs after the buffers already on their way to main.
+    private func stopRecording() {
+        guard let engine = recorder else { return }
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        DispatchQueue.main.async { self.recordingEnded() }
+    }
+
+    private func recordingEnded() {
         recorder = nil
         if cancelled {
             cancelled = false
@@ -360,11 +391,10 @@ final class DictationManager {
             defer { cancelMessage = nil }
             return set(.idle, message: cancelMessage)
         }
-        logger.notice("ffmpeg exited \(status), \(self.pcm.count) bytes, stderr: \(Self.tail(error), privacy: .public)")
-        // ffmpeg exits with 255 after SIGINT and with 0 when it reaches the time limit.
-        guard [0, 255].contains(status), !pcm.isEmpty else {
+        logger.notice("Recording ended, \(self.pcm.count) bytes")
+        guard !pcm.isEmpty else {
             stopServer()
-            return set(.idle, message: "Recording failed: " + Self.tail(error))
+            return set(.idle, message: "Recording failed: no audio")
         }
         set(.transcribing)
         let audio = pcm, server = self.server
@@ -557,7 +587,7 @@ final class DictationManager {
     }
 
     deinit {
-        recorder?.interrupt()
+        recorder?.stop()
         server?.terminate()
         removeHotKey()
     }
