@@ -566,6 +566,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         for item in dictationLanguageItems {
             item.state = (item.tag == 1) == dictationManager.detectsLanguage ? .on : .off
         }
+        // Shows when Detect from Speech picks the wrong language.
+        let last = dictationManager.lastLanguage.map { Locale(identifier: "en").localizedString(forLanguageCode: $0) ?? $0 }
+        dictationLanguageItem.title = last.map { "Language (last: \($0))" } ?? "Language"
         dictationItem.toolTip = missing.isEmpty ? nil : "System Settings → Privacy & Security → " + missing.joined(separator: ", ")
         dictationItem.image = missing.isEmpty
             ? Self.symbol("waveform.and.mic", "Dictation")

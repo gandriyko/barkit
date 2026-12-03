@@ -58,6 +58,8 @@ final class DictationManager {
     private var server: Process?
     /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
     private var language = "uk"
+    /// The language of the last transcribed recording, for the menu. In "auto", Whisper's detected one.
+    private(set) var lastLanguage: String?
     /// Set when dictation is turned off during a recording or a transcription: the text is thrown away.
     private var cancelled = false
     /// Shown when a cancelled recording ends, nil for a silent cancel.
@@ -108,6 +110,7 @@ final class DictationManager {
             DispatchQueue.main.async { manager.toggle() }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        Self.killLeftoverServer()
         if isEnabled { requestPermissions() }
         updateHotKey()
     }
@@ -312,9 +315,10 @@ final class DictationManager {
         let audio = pcm, server = self.server
         pcm = Data()
         DispatchQueue.global().async {
-            let (text, error) = self.transcribe(audio, server)
+            let (text, language, error) = self.transcribe(audio, server)
             DispatchQueue.main.async {
                 self.stopServer()
+                if error == nil, !text.isEmpty { self.lastLanguage = language }
                 if self.cancelled {
                     self.cancelled = false
                     return self.set(.idle)
@@ -349,6 +353,17 @@ final class DictationManager {
         return nil
     }
 
+    /// A BarKit killed during a recording (pkill in install.sh, a crash) exits without deinit, and its
+    /// whisper-server keeps running with about 1.75 GB. SIGKILL: the old server must not remove the socket
+    /// file of a new one on its way out.
+    private static func killLeftoverServer() {
+        let pkill = Process()
+        pkill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        pkill.arguments = ["-9", "-f", "whisper-server --host \(socket) "]
+        try? pkill.run()
+        pkill.waitUntilExit()
+    }
+
     private func stopServer() {
         server?.terminate()
         server = nil
@@ -356,46 +371,72 @@ final class DictationManager {
     }
 
     /// Sends the recording to whisper-server and waits for the text. Runs off the main thread.
-    private func transcribe(_ chunk: Data, _ server: Process?) -> (text: String, error: String?) {
+    private func transcribe(_ chunk: Data, _ server: Process?) -> (text: String, language: String, error: String?) {
         // The server opens its socket after it loads the model.
         let deadline = Date().addingTimeInterval(30)
         while !FileManager.default.fileExists(atPath: Self.socket) {
             guard let server, server.isRunning, Date() < deadline else {
                 let status = server.map { $0.isRunning ? -1 : $0.terminationStatus } ?? -1
-                return ("", status == 127 ? "whisper-server not found: brew install whisper-cpp" : "whisper-server didn't start (\(status))")
+                return ("", language, status == 127 ? "whisper-server not found: brew install whisper-cpp" : "whisper-server didn't start (\(status))")
             }
             Thread.sleep(forTimeInterval: 0.05)
         }
         let wav = NSTemporaryDirectory() + "barkit-dictation-\(UUID().uuidString).wav"
         defer { try? FileManager.default.removeItem(atPath: wav) }
         guard FileManager.default.createFile(atPath: wav, contents: Self.wav(chunk)) else {
-            return ("", "Cannot write \(wav)")
+            return ("", language, "Cannot write \(wav)")
         }
-        let process = Self.shell(
-            "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=text --form-string \"prompt=$3\"",
-            // A Ukrainian or Russian prompt pulls English speech toward that language, so English goes without it.
-            // "auto" goes without it too: a prompt would bias the language detection.
-            [Self.socket, wav, ["uk": Self.promptUk, "ru": Self.promptRu][language] ?? ""]
-        )
-        let output = Pipe(), errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-        do { try process.run() } catch {
-            return ("", "Cannot run curl: \(error.localizedDescription)")
+        // ponytail: one pass, a second one costs 1.5 s. "auto" goes with the Ukrainian prompt: Whisper often
+        // hears Ukrainian as Russian, and the prompt keeps the text Ukrainian, while English and Russian speech
+        // stay as they are. A fixed `uk` breaks English instead ("Чеки гид статус").
+        let first = inference(wav, language: language, prompt: Self.prompt(language == "auto" ? "uk" : language))
+        guard let json = first.json else { return ("", language, first.error) }
+        var spoken = language
+        if language == "auto" {
+            let probabilities = json["language_probabilities"] as? [String: Double] ?? [:]
+            spoken = probabilities.max { $0.value < $1.value }?.key ?? language
+            let top = probabilities.sorted { $0.value > $1.value }.prefix(3).map { "\($0.key) \(String(format: "%.2f", $0.value))" }
+            logger.notice("Detected \(top.joined(separator: ", "), privacy: .public)")
         }
-        // Read both pipes before waiting: a full pipe would block curl.
-        let text = String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        process.waitUntilExit()
-        let cleaned = text
+        let cleaned = (json["text"] as? String ?? "")
             .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
             // Whisper closes every recording with a period. "?", "!" and "..." stay.
             .replacingOccurrences(of: "(?<!\\.)\\.$", with: "", options: .regularExpression)
-        logger.notice("curl exited \(process.terminationStatus), \(chunk.count) bytes in, \(cleaned.count) characters out")
-        if process.terminationStatus != 0 { return ("", "Transcription failed: " + Self.tail(error + text)) }
-        return (cleaned, nil)
+        logger.notice("\(chunk.count) bytes in, \(cleaned.count) characters out")
+        return (cleaned, spoken, nil)
+    }
+
+    /// One request to whisper-server: its verbose JSON answer, or a problem.
+    private func inference(_ wav: String, language: String, prompt: String) -> (json: [String: Any]?, error: String?) {
+        let process = Self.shell(
+            "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=verbose_json --form-string \"language=$3\" --form-string \"prompt=$4\"",
+            [Self.socket, wav, language, prompt]
+        )
+        let output = Pipe(), errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        do { try process.run() } catch {
+            return (nil, "Cannot run curl: \(error.localizedDescription)")
+        }
+        // Read both pipes before waiting: a full pipe would block curl.
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let error = String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        process.waitUntilExit()
+        logger.notice("curl exited \(process.terminationStatus), language \(language, privacy: .public)")
+        let text = String(data: data, encoding: .utf8) ?? ""
+        if process.terminationStatus != 0 { return (nil, "Transcription failed: " + Self.tail(error + text)) }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return (nil, "Transcription failed: " + Self.tail(text))
+        }
+        return (json, nil)
+    }
+
+    /// A Ukrainian or Russian prompt keeps English terms. It pulls English speech toward that language, so
+    /// English goes without it.
+    private static func prompt(_ language: String) -> String {
+        ["uk": promptUk, "ru": promptRu][language] ?? ""
     }
 
     /// Ukrainian keyboard layout → "uk", Russian → "ru", any other layout → "en".
