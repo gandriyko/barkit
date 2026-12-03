@@ -109,16 +109,6 @@ final class DictationManager {
         set { settings.dictationDetectsLanguage = newValue }
     }
 
-    /// Off: each press toggles the recording. On: a held key records until its release, a tap still toggles.
-    var pushToTalk: Bool {
-        get { settings.dictationPushToTalk }
-        set {
-            settings.dictationPushToTalk = newValue
-            pressStart = nil
-            stopOnRelease = false
-        }
-    }
-
     init(settings: Settings) {
         self.settings = settings
         var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
@@ -192,9 +182,8 @@ final class DictationManager {
         stopOnRelease = false
     }
 
-    /// Without push-to-talk the right Option key alone toggles on release. With it, the key works like the
-    /// other keys. Right Option with another key (ґ, —) is typing: a recording its press started is dropped
-    /// without a sound, and its release does nothing.
+    /// The right Option key works like the other keys. Right Option with another key (ґ, —) is typing:
+    /// a recording its press started is dropped without a sound, and its release does nothing.
     private func rightOptionEvent(_ event: NSEvent) {
         guard event.type == .flagsChanged, event.keyCode == UInt16(kVK_RightOption) else {
             if rightOptionAlone, pressStart != nil { cancel() }
@@ -205,9 +194,9 @@ final class DictationManager {
         }
         if event.modifierFlags.rawValue & Self.rightOptionMask != 0 {
             rightOptionAlone = true
-            if pushToTalk { keyPressed() }
+            keyPressed()
         } else {
-            if rightOptionAlone { pushToTalk ? keyReleased() : toggle() }
+            if rightOptionAlone { keyReleased() }
             rightOptionAlone = false
         }
     }
@@ -220,17 +209,8 @@ final class DictationManager {
         stopRecording() // recordingEnded sees the flag and drops the audio
     }
 
-    private func toggle() {
-        switch phase {
-        case .idle: record()
-        case .starting, .recording: stopRecording()
-        case .transcribing: break
-        }
-    }
-
-    /// Push-to-talk: a press while idle starts a recording; a press during one stops it on release.
+    /// A press while idle starts a recording; a press during one stops it on release.
     private func keyPressed() {
-        guard pushToTalk else { return toggle() }
         switch phase {
         case .idle:
             record()
@@ -242,7 +222,6 @@ final class DictationManager {
 
     /// The release of a held key (push-to-talk) or of the stopping tap ends the recording.
     private func keyReleased() {
-        guard pushToTalk else { return }
         let held = pressStart.map { Date().timeIntervalSince($0) >= Self.holdSeconds } ?? false
         defer { pressStart = nil; stopOnRelease = false }
         guard held || stopOnRelease else { return }

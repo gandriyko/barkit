@@ -10,7 +10,6 @@ final class Settings {
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
         static let dictationDetectsLanguage = "dictationDetectsLanguage"
-        static let dictationPushToTalk = "dictationPushToTalk"
         static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
     }
 
@@ -59,11 +58,6 @@ final class Settings {
         // On by default: an unset key reads as true.
         get { defaults.object(forKey: Key.dictationDetectsLanguage) as? Bool ?? true }
         set { defaults.set(newValue, forKey: Key.dictationDetectsLanguage) }
-    }
-
-    var dictationPushToTalk: Bool {
-        get { defaults.bool(forKey: Key.dictationPushToTalk) }
-        set { defaults.set(newValue, forKey: Key.dictationPushToTalk) }
     }
 
     var capsLockSwitchesLayout: Bool {

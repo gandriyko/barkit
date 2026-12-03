@@ -25,7 +25,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         item.tag = index
         return item
     }
-    private let pushToTalkItem = NSMenuItem(title: "Push-to-Talk", action: #selector(togglePushToTalk), keyEquivalent: "")
     /// Shown under the dictation item, one for each missing permission.
     private let permissionItems = ["Microphone", "Accessibility"].map { name in
         let item = NSMenuItem(title: "Open \(name) Settings…", action: #selector(openPermissionSettings), keyEquivalent: "")
@@ -227,10 +226,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationOptionsItem.submenu = NSMenu(title: "Dictation Options")
         dictationOptionsItem.submenu?.addItem(dictationKeyItem)
         dictationOptionsItem.submenu?.addItem(dictationLanguageItem)
-        pushToTalkItem.target = self
-        pushToTalkItem.image = Self.symbol("hand.raised", "Push-to-Talk")
-        pushToTalkItem.toolTip = "Hold the key while you speak; the release stops the recording. A tap still starts and stops it"
-        dictationOptionsItem.submenu?.addItem(pushToTalkItem)
         dictationOptionsItem.indentationLevel = 1
         dictationOptionsItem.image = Self.symbol("slider.horizontal.3", "Dictation Options")
         menu.addItem(dictationOptionsItem)
@@ -571,7 +566,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         for item in dictationLanguageItems {
             item.state = (item.tag == 1) == dictationManager.detectsLanguage ? .on : .off
         }
-        pushToTalkItem.state = dictationManager.pushToTalk ? .on : .off
         // Shows when Detect from Speech picks the wrong language.
         let last = dictationManager.lastLanguage.map { Locale(identifier: "en").localizedString(forLanguageCode: $0) ?? $0 }
         dictationLanguageItem.title = last.map { "Language (last: \($0))" } ?? "Language"
@@ -616,11 +610,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func selectDictationLanguage(_ sender: NSMenuItem) {
         dictationManager.detectsLanguage = sender.tag == 1
-        updateDictationItem()
-    }
-
-    @objc private func togglePushToTalk() {
-        dictationManager.pushToTalk.toggle()
         updateDictationItem()
     }
 
