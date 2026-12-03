@@ -11,10 +11,18 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
     private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
     private let dictationItem = NSMenuItem(title: "Dictation", action: #selector(toggleDictation), keyEquivalent: "")
-    private let dictationKeyItem = NSMenuItem(title: "Dictation Key", action: nil, keyEquivalent: "")
+    private let dictationOptionsItem = NSMenuItem(title: "Dictation Options", action: nil, keyEquivalent: "")
+    private let dictationKeyItem = NSMenuItem(title: "Key", action: nil, keyEquivalent: "")
     private let dictationKeyItems = DictationManager.Key.allCases.map { key in
         let item = NSMenuItem(title: key.title, action: #selector(selectDictationKey), keyEquivalent: "")
         item.representedObject = key.rawValue
+        return item
+    }
+    private let dictationLanguageItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
+    /// Tag 0: the keyboard layout sets the language. Tag 1: Whisper detects it from the speech.
+    private let dictationLanguageItems = ["From Keyboard Layout", "Detect from Speech"].enumerated().map { index, title in
+        let item = NSMenuItem(title: title, action: #selector(selectDictationLanguage), keyEquivalent: "")
+        item.tag = index
         return item
     }
     /// Shown under the dictation item, one for each missing permission.
@@ -203,14 +211,24 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         dictationItem.target = self
         menu.addItem(dictationItem)
-        dictationKeyItem.submenu = NSMenu(title: "Dictation Key")
-        dictationKeyItem.indentationLevel = 1
-        dictationKeyItem.image = Self.symbol("keyboard", "Dictation Key")
+        dictationKeyItem.submenu = NSMenu(title: "Key")
+        dictationKeyItem.image = Self.symbol("keyboard", "Key")
         for item in dictationKeyItems {
             item.target = self
             dictationKeyItem.submenu?.addItem(item)
         }
-        menu.addItem(dictationKeyItem)
+        dictationLanguageItem.submenu = NSMenu(title: "Language")
+        dictationLanguageItem.image = Self.symbol("character.bubble", "Language")
+        for item in dictationLanguageItems {
+            item.target = self
+            dictationLanguageItem.submenu?.addItem(item)
+        }
+        dictationOptionsItem.submenu = NSMenu(title: "Dictation Options")
+        dictationOptionsItem.submenu?.addItem(dictationKeyItem)
+        dictationOptionsItem.submenu?.addItem(dictationLanguageItem)
+        dictationOptionsItem.indentationLevel = 1
+        dictationOptionsItem.image = Self.symbol("slider.horizontal.3", "Dictation Options")
+        menu.addItem(dictationOptionsItem)
         for item in permissionItems {
             item.target = self
             item.image = Self.symbol("gearshape", item.title)
@@ -545,6 +563,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         for item in dictationKeyItems {
             item.state = item.representedObject as? String == dictationManager.key.rawValue ? .on : .off
         }
+        for item in dictationLanguageItems {
+            item.state = (item.tag == 1) == dictationManager.detectsLanguage ? .on : .off
+        }
         dictationItem.toolTip = missing.isEmpty ? nil : "System Settings → Privacy & Security → " + missing.joined(separator: ", ")
         dictationItem.image = missing.isEmpty
             ? Self.symbol("waveform.and.mic", "Dictation")
@@ -581,6 +602,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func selectDictationKey(_ sender: NSMenuItem) {
         guard let key = (sender.representedObject as? String).flatMap(DictationManager.Key.init) else { return }
         dictationManager.key = key
+        updateDictationItem()
+    }
+
+    @objc private func selectDictationLanguage(_ sender: NSMenuItem) {
+        dictationManager.detectsLanguage = sender.tag == 1
         updateDictationItem()
     }
 

@@ -56,7 +56,7 @@ final class DictationManager {
     private var recorder: Process?
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
-    /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts.
+    /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
     private var language = "uk"
     /// Set when dictation is turned off during a recording or a transcription: the text is thrown away.
     private var cancelled = false
@@ -91,6 +91,12 @@ final class DictationManager {
             settings.dictationKey = newValue.rawValue
             updateHotKey()
         }
+    }
+
+    /// Whisper detects the spoken language itself; the keyboard layout doesn't matter.
+    var detectsLanguage: Bool {
+        get { settings.dictationDetectsLanguage }
+        set { settings.dictationDetectsLanguage = newValue }
     }
 
     init(settings: Settings) {
@@ -250,7 +256,7 @@ final class DictationManager {
 
     /// Records the microphone as raw 16 kHz mono PCM into memory and starts whisper-server meanwhile.
     private func record() {
-        language = Self.keyboardLanguage()
+        language = detectsLanguage ? "auto" : Self.keyboardLanguage()
         logger.notice("Dictation language: \(self.language, privacy: .public)")
         if let problem = startServer() { return set(.idle, message: problem) }
         // `exec` replaces sh with ffmpeg, so interrupt() reaches ffmpeg itself.
@@ -368,6 +374,7 @@ final class DictationManager {
         let process = Self.shell(
             "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=text --form-string \"prompt=$3\"",
             // A Ukrainian or Russian prompt pulls English speech toward that language, so English goes without it.
+            // "auto" goes without it too: a prompt would bias the language detection.
             [Self.socket, wav, ["uk": Self.promptUk, "ru": Self.promptRu][language] ?? ""]
         )
         let output = Pipe(), errors = Pipe()
