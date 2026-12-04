@@ -1,0 +1,41 @@
+# Menu
+
+Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the menu bar. A badge appears on it while Keep Awake is on. While dictating, it turns into a plain microphone while the microphone starts (about 0.3 s), bars that follow your voice and the Tink sound when you can speak, then a waveform while the speech is transcribed.
+
+<img src="menu.png" width="305" alt="BarKit menu">
+
+## Menu at a glance
+
+| | Item | What it does |
+|:-:|---|---|
+| <img src="menu-icons/pin.png" width="18" alt=""> | **Pin Microphone** | Keeps the chosen microphone as the system default |
+| | &nbsp;&nbsp;Enabled | Turns Pin Microphone on or off |
+| <img src="menu-icons/mic.png" width="18" alt=""> | &nbsp;&nbsp;*microphones* | Choosing one makes it the default and turns on Pin Microphone |
+| <img src="menu-icons/slider.horizontal.3.png" width="18" alt=""> | **Volume & Brightness** | All sliders in one submenu |
+| <img src="menu-icons/mic.fill.png" width="18" alt=""> | &nbsp;&nbsp;*microphone* | Input level of the current microphone |
+| <img src="menu-icons/speaker.wave.2.fill.png" width="18" alt=""> | &nbsp;&nbsp;*output device* | Volume of the current output device |
+| <img src="menu-icons/sun.max.fill.png" width="18" alt=""> | &nbsp;&nbsp;*displays* | Brightness of each display |
+| <img src="menu-icons/cup.and.saucer.png" width="18" alt=""> | **Keep Mac Awake** | Shows the time left while a timed session runs |
+| | &nbsp;&nbsp;Enabled | On: stays awake until you turn it off or quit BarKit. Off: the Mac sleeps normally |
+| <img src="menu-icons/timer.png" width="18" alt=""> | &nbsp;&nbsp;30 Minutes … 5 Hours | Stays awake for the chosen time |
+| <img src="menu-icons/display.png" width="18" alt=""> | &nbsp;&nbsp;Keep Display On | Also stops the display from sleeping |
+| <img src="menu-icons/powerplug.png" width="18" alt=""> | &nbsp;&nbsp;Turn On When Connected to Power | Starts Keep Awake on the adapter, ends it on battery |
+| <img src="menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | System-wide dictation; the title shows the chosen key. See [Dictation](dictation.md) |
+| | &nbsp;&nbsp;Enabled | Turns Dictation on or off |
+| <img src="menu-icons/gearshape.png" width="18" alt=""> | &nbsp;&nbsp;Open … Settings | Shown only while Microphone or Accessibility is not allowed |
+| <img src="menu-icons/keyboard.png" width="18" alt=""> | &nbsp;&nbsp;Key | F5, Right Option or Option-Space |
+| <img src="menu-icons/character.bubble.png" width="18" alt=""> | &nbsp;&nbsp;Language | From Keyboard Layout, Detect from Speech, or always Ukrainian, English or Russian |
+| <img src="menu-icons/cpu.png" width="18" alt=""> | &nbsp;&nbsp;Model | Fast (large-v3-turbo) or Accurate (large-v3); BarKit downloads a missing one |
+| <img src="menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout. See [Caps Lock layout switch](caps-lock.md) |
+| | &nbsp;&nbsp;Enabled | Turns the Caps Lock switch on or off |
+| <img src="menu-icons/arrow.left.arrow.right.png" width="18" alt=""> | &nbsp;&nbsp;Switch Method | Directly (default) or With Input Source Shortcut |
+| <img src="menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
+| <img src="menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
+
+## Details
+
+- **Pin Microphone** switches back to your device whenever macOS changes the default input. A disconnected device shows as <img src="menu-icons/exclamationmark.triangle.png" width="18" alt=""> *Unavailable* and is restored when it reconnects. Turn Pin Microphone off to let macOS choose the input again.
+- Devices without an adjustable volume level show as unavailable.
+- Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
+- A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
+- **Launch at Login** works most reliably when BarKit runs from `/Applications`.
