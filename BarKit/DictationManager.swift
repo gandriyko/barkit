@@ -206,7 +206,9 @@ final class DictationManager {
             EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
         }
         InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
-            guard let event, let context else { return noErr }
+            guard let event, let context, hotKeySignature(of: event) == OSType(0x424B_4454) else {
+                return OSStatus(eventNotHandledErr)
+            }
             let manager = Unmanaged<DictationManager>.fromOpaque(context).takeUnretainedValue()
             let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             DispatchQueue.main.async { pressed ? manager.keyPressed() : manager.keyReleased() }

@@ -604,7 +604,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func updateLayoutItem() {
-        // Accessibility may have come since the last try: try the event tap again.
+        // F18 may be free or Accessibility granted since the last try: register again.
         if layoutSwitcher.isBroken { layoutSwitcher.update() }
         let broken = layoutSwitcher.isBroken
         layoutItem.state = layoutSwitcher.isEnabled ? .on : .off

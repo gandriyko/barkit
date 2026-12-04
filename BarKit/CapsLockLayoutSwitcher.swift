@@ -4,7 +4,9 @@ import OSLog
 
 /// Caps Lock switches to the next keyboard layout, every time. macOS's own Caps Lock switch waits to tell a
 /// tap from a hold and misses taps during fast typing. BarKit remaps Caps Lock to F18 with hidutil, so
-/// the Caps Lock state never toggles, and catches F18 in an active event tap. By default it selects the
+/// the Caps Lock state never toggles, and catches F18 as a Carbon hot key. An event tap gets no key events
+/// while an app holds Secure Event Input (Chrome leaves it on after a password field); a hot key still
+/// fires. By default it selects the
 /// next layout directly. Optionally it presses a system input source shortcut instead: with "Automatically
 /// switch to a document's input source" on, the focused text field doesn't record a TISSelectInputSource
 /// call from another app, so a field such as Finder's rename field goes back to the old layout.
@@ -18,9 +20,12 @@ final class CapsLockLayoutSwitcher {
     private static let defaultHotKeys = ["60": [32, kVK_Space, 0x40000], "61": [32, kVK_Space, 0xC0000]]
 
     private let settings: Settings
+    static let hotKeyID = EventHotKeyID(signature: OSType(0x424B_434C), id: 1) // "BKCL"
+
     private let logger = Logger(subsystem: "com.barkit.app", category: "CapsLockLayout")
-    private var tap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
+    private var hotKey: EventHotKeyRef?
+    /// A held key repeats: switch once per press.
+    private var isHeld = false
 
     var isEnabled: Bool {
         get { settings.capsLockSwitchesLayout }
@@ -34,72 +39,61 @@ final class CapsLockLayoutSwitcher {
         get { settings.capsLockUsesShortcut }
         set {
             settings.capsLockUsesShortcut = newValue
-            if newValue, tap != nil { enableSystemShortcuts() }
+            if newValue, hotKey != nil { enableSystemShortcuts() }
         }
     }
 
-    /// True when the switch is on but the event tap isn't there: Accessibility is missing.
-    var isBroken: Bool { isEnabled && tap == nil }
+    /// True when the switch is on but can't work: F18 is taken, or the shortcut can't be pressed
+    /// without Accessibility.
+    var isBroken: Bool { isEnabled && (hotKey == nil || usesShortcut && !AXIsProcessTrusted()) }
 
     init(settings: Settings) {
         self.settings = settings
+        var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
+        // Every hot key of the app comes to every handler: pass on the ones that aren't F18.
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context,
+                  hotKeySignature(of: event) == CapsLockLayoutSwitcher.hotKeyID.signature else {
+                return OSStatus(eventNotHandledErr)
+            }
+            let switcher = Unmanaged<CapsLockLayoutSwitcher>.fromOpaque(context).takeUnretainedValue()
+            switcher.hotKeyEvent(pressed: GetEventKind(event) == UInt32(kEventHotKeyPressed))
+            return noErr
+        }, specs.count, &specs, Unmanaged.passUnretained(self).toOpaque(), nil)
         update()
         // Caps Lock must work again after BarKit quits; the remap otherwise lasts until logout.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
-            self?.removeTap()
+            self?.removeHotKey()
         }
     }
 
-    /// Creates the event tap again: also after Accessibility is granted. Caps Lock is remapped only while
-    /// the tap is there, so it never turns into a dead key.
+    /// Registers the F18 hot key again. Caps Lock is remapped only while the hot key is there, so it never
+    /// turns into a dead key. The hot key takes F18: it never reaches the apps.
     func update() {
-        removeTap()
+        removeHotKey()
         guard isEnabled else { return }
-        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue | 1 << CGEventType.keyUp.rawValue)
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: { _, type, event, context in
-                guard let context else { return Unmanaged.passUnretained(event) }
-                let switcher = Unmanaged<CapsLockLayoutSwitcher>.fromOpaque(context).takeUnretainedValue()
-                return switcher.handle(type, event) ? nil : Unmanaged.passUnretained(event)
-            },
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else {
-            logger.error("Cannot create the Caps Lock event tap: Accessibility is missing")
+        let status = RegisterEventHotKey(UInt32(kVK_F18), 0, Self.hotKeyID, GetApplicationEventTarget(), 0, &hotKey)
+        guard status == noErr, hotKey != nil else {
+            logger.error("Cannot register the F18 hot key: \(status)")
+            hotKey = nil
             return
         }
-        let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        self.tap = tap
-        runLoopSource = source
         remap(on: true)
         if usesShortcut { enableSystemShortcuts() }
     }
 
-    private func removeTap() {
-        guard let tap else { return }
+    private func removeHotKey() {
+        guard let hotKey else { return }
         remap(on: false)
-        CGEvent.tapEnable(tap: tap, enable: false)
-        CFMachPortInvalidate(tap)
-        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
-        self.tap = nil
-        runLoopSource = nil
+        UnregisterEventHotKey(hotKey)
+        self.hotKey = nil
     }
 
-    /// Returns true to drop the event: F18 (the remapped Caps Lock) never reaches the apps.
-    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return false
-        }
-        guard type == .keyDown || type == .keyUp,
-              event.getIntegerValueField(.keyboardEventKeycode) == kVK_F18 else { return false }
-        // A held key repeats: switch once per press.
-        if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { selectNextLayout() }
-        return true
+    private func hotKeyEvent(pressed: Bool) {
+        if pressed, !isHeld { selectNextLayout() }
+        isHeld = pressed
     }
 
     /// ponytail: replaces the whole UserKeyMapping; merge with other mappings if someone sets their own.
@@ -207,6 +201,14 @@ final class CapsLockLayoutSwitcher {
     }
 
     deinit {
-        removeTap()
+        removeHotKey()
     }
+}
+
+/// The signature a hot key was registered with, so each handler takes only its own hot key.
+func hotKeySignature(of event: EventRef) -> OSType {
+    var id = EventHotKeyID()
+    GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                      nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+    return id.signature
 }
