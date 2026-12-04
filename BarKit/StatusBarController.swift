@@ -57,12 +57,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let pinEnabledItem = NSMenuItem(title: "Enabled", action: #selector(togglePin), keyEquivalent: "")
     /// Enabled, then the input devices: choosing one also turns Pin Microphone on.
     private let deviceMenu = NSMenu(title: "Pin Microphone")
-    private let microphoneVolumeItem = NSMenuItem(title: "Microphone Volume", action: nil, keyEquivalent: "")
-    private let microphoneVolumeMenu = NSMenu(title: "Microphone Volume")
-    private let outputVolumeItem = NSMenuItem(title: "Output Volume", action: nil, keyEquivalent: "")
-    private let outputVolumeMenu = NSMenu(title: "Output Volume")
-    private let brightnessItem = NSMenuItem(title: "Display Brightness", action: nil, keyEquivalent: "")
-    private let brightnessMenu = NSMenu(title: "Display Brightness")
+    private let levelsItem = NSMenuItem(title: "Volume & Brightness", action: nil, keyEquivalent: "")
+    /// Microphone volume, output volume, then a brightness slider for each display.
+    private let levelsMenu = NSMenu(title: "Volume & Brightness")
     private let keepAwakeItem = NSMenuItem(title: "Keep Mac Awake", action: nil, keyEquivalent: "")
     private let keepAwakeMenu = NSMenu(title: "Keep Mac Awake")
     /// On: awake until turned off. A timed item below sets a duration instead.
@@ -176,9 +173,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func configureMenuIcons() {
         let icons: [(NSMenuItem, String)] = [
             (pinItem, "pin"),
-            (microphoneVolumeItem, "waveform"),
-            (outputVolumeItem, "speaker.wave.2"),
-            (brightnessItem, "sun.max"),
+            (levelsItem, "slider.horizontal.3"),
             (keepAwakeItem, "cup.and.saucer"),
             (keepDisplayOnItem, "display"),
             (keepAwakeOnPowerItem, "powerplug"),
@@ -197,17 +192,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         pinItem.submenu = deviceMenu
         menu.addItem(pinItem)
 
-        microphoneVolumeItem.submenu = microphoneVolumeMenu
-        menu.addItem(microphoneVolumeItem)
-        rebuildMicrophoneVolumeMenu()
-
-        outputVolumeItem.submenu = outputVolumeMenu
-        menu.addItem(outputVolumeItem)
-        rebuildOutputVolumeMenu()
-
-        brightnessItem.submenu = brightnessMenu
-        menu.addItem(brightnessItem)
-        rebuildBrightnessMenu()
+        levelsItem.submenu = levelsMenu
+        menu.addItem(levelsItem)
+        rebuildLevelsMenu()
 
         keepAwakeItem.submenu = keepAwakeMenu
         menu.addItem(keepAwakeItem)
@@ -299,44 +286,50 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         pinEnabledItem.state = pinItem.state
         updateStatusIcon()
         rebuildDeviceMenu(with: state.devices)
-        rebuildMicrophoneVolumeMenu()
-        rebuildOutputVolumeMenu()
+        rebuildLevelsMenu()
     }
 
     private func apply(_ state: DisplayState) {
         displayState = state
-        rebuildBrightnessMenu()
+        rebuildLevelsMenu()
     }
 
-    private func rebuildBrightnessMenu() {
-        brightnessMenu.removeAllItems()
+    private func rebuildLevelsMenu() {
+        levelsMenu.removeAllItems()
+        addMicrophoneVolumeItem()
+        levelsMenu.addItem(.separator())
+        addOutputVolumeItem()
+        levelsMenu.addItem(.separator())
+        addBrightnessItems()
+    }
 
+    private func addUnavailableLevelsItem(_ title: String) {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        levelsMenu.addItem(item)
+    }
+
+    private func addBrightnessItems() {
         if displayState.displays.isEmpty {
-            let loadingItem = NSMenuItem(title: "Detecting Displays…", action: nil, keyEquivalent: "")
-            loadingItem.isEnabled = false
-            brightnessMenu.addItem(loadingItem)
+            addUnavailableLevelsItem("Detecting Displays…")
             return
         }
 
         for (index, display) in displayState.displays.enumerated() {
+            if index > 0 { levelsMenu.addItem(.separator()) }
             let item = NSMenuItem()
             item.view = makeBrightnessView(for: display)
-            brightnessMenu.addItem(item)
-            if index < displayState.displays.count - 1 {
-                brightnessMenu.addItem(.separator())
-            }
+            levelsMenu.addItem(item)
         }
     }
 
-    private func rebuildMicrophoneVolumeMenu() {
-        microphoneVolumeMenu.removeAllItems()
-
+    private func addMicrophoneVolumeItem() {
         guard let device = state.devices.first(where: { $0.uid == state.defaultDeviceUID }) else {
-            addUnavailableMicrophoneVolumeItem("No Input Device")
+            addUnavailableLevelsItem("No Input Device")
             return
         }
         guard let volume = device.inputVolume else {
-            addUnavailableMicrophoneVolumeItem("Volume control unavailable")
+            addUnavailableLevelsItem("Microphone volume control unavailable")
             return
         }
 
@@ -366,24 +359,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         let item = NSMenuItem()
         item.view = view
-        microphoneVolumeMenu.addItem(item)
+        levelsMenu.addItem(item)
     }
 
-    private func addUnavailableMicrophoneVolumeItem(_ title: String) {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        microphoneVolumeMenu.addItem(item)
-    }
-
-    private func rebuildOutputVolumeMenu() {
-        outputVolumeMenu.removeAllItems()
-
+    private func addOutputVolumeItem() {
         guard let device = state.defaultOutputDevice else {
-            addUnavailableOutputVolumeItem("No Output Device")
+            addUnavailableLevelsItem("No Output Device")
             return
         }
         guard let volume = device.volume else {
-            addUnavailableOutputVolumeItem("Volume control unavailable")
+            addUnavailableLevelsItem("Output volume control unavailable")
             return
         }
 
@@ -413,13 +398,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         let item = NSMenuItem()
         item.view = view
-        outputVolumeMenu.addItem(item)
-    }
-
-    private func addUnavailableOutputVolumeItem(_ title: String) {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        outputVolumeMenu.addItem(item)
+        levelsMenu.addItem(item)
     }
 
     private func makeBrightnessView(for display: DisplayDevice) -> NSView {

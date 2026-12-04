@@ -13,6 +13,8 @@ Pin your microphone, adjust volume and brightness, keep your Mac awake, dictate 
 ![Universal](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-Universal-4C6EF5)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-34C759)
 
+<img src="docs/menu.png" width="305" alt="BarKit menu">
+
 </div>
 
 ---
@@ -68,9 +70,10 @@ Click the <img src="docs/menu-icons/barkit.png" width="18" alt=""> BarKit icon i
 | <img src="docs/menu-icons/pin.png" width="18" alt=""> | **Pin Microphone** | Keeps the chosen microphone as the system default |
 | | &nbsp;&nbsp;Enabled | Turns Pin Microphone on or off |
 | <img src="docs/menu-icons/mic.png" width="18" alt=""> | &nbsp;&nbsp;*microphones* | Choosing one makes it the default and turns on Pin Microphone |
-| <img src="docs/menu-icons/waveform.png" width="18" alt=""> | **Microphone Volume** | Input level slider for the current microphone |
-| <img src="docs/menu-icons/speaker.wave.2.png" width="18" alt=""> | **Output Volume** | Volume slider for the current output device |
-| <img src="docs/menu-icons/sun.max.png" width="18" alt=""> | **Display Brightness** | A slider for each display |
+| <img src="docs/menu-icons/slider.horizontal.3.png" width="18" alt=""> | **Volume & Brightness** | All sliders in one submenu |
+| <img src="docs/menu-icons/mic.png" width="18" alt=""> | &nbsp;&nbsp;*microphone* | Input level of the current microphone |
+| <img src="docs/menu-icons/speaker.wave.2.png" width="18" alt=""> | &nbsp;&nbsp;*output device* | Volume of the current output device |
+| <img src="docs/menu-icons/sun.max.png" width="18" alt=""> | &nbsp;&nbsp;*displays* | Brightness of each display |
 | <img src="docs/menu-icons/cup.and.saucer.png" width="18" alt=""> | **Keep Mac Awake** | Shows the time left while a timed session runs |
 | | &nbsp;&nbsp;Enabled | On: stays awake until you turn it off or quit BarKit. Off: the Mac sleeps normally |
 | <img src="docs/menu-icons/timer.png" width="18" alt=""> | &nbsp;&nbsp;30 Minutes … 5 Hours | Stays awake for the chosen time |
