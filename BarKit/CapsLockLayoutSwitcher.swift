@@ -4,10 +4,10 @@ import OSLog
 
 /// Caps Lock switches to the next keyboard layout, every time. macOS's own Caps Lock switch waits to tell a
 /// tap from a hold and misses taps during fast typing. BarKit remaps Caps Lock to F18 with hidutil, so
-/// the Caps Lock state never toggles, and catches F18 in an active event tap. It switches by pressing a
-/// system input source shortcut: with "Automatically switch to a
-/// document's input source" on, the focused text field doesn't record a TISSelectInputSource call from
-/// another app, so a field such as Finder's rename field goes back to the old layout.
+/// the Caps Lock state never toggles, and catches F18 in an active event tap. By default it selects the
+/// next layout directly. Optionally it presses a system input source shortcut instead: with "Automatically
+/// switch to a document's input source" on, the focused text field doesn't record a TISSelectInputSource
+/// call from another app, so a field such as Finder's rename field goes back to the old layout.
 final class CapsLockLayoutSwitcher {
     /// HID usages: Caps Lock becomes F18, a key that Mac keyboards don't have.
     private static let capsLockUsage = 0x7_0000_0039
@@ -27,6 +27,14 @@ final class CapsLockLayoutSwitcher {
         set {
             settings.capsLockSwitchesLayout = newValue
             update()
+        }
+    }
+
+    var usesShortcut: Bool {
+        get { settings.capsLockUsesShortcut }
+        set {
+            settings.capsLockUsesShortcut = newValue
+            if newValue, tap != nil { enableSystemShortcuts() }
         }
     }
 
@@ -68,7 +76,7 @@ final class CapsLockLayoutSwitcher {
         self.tap = tap
         runLoopSource = source
         remap(on: true)
-        enableSystemShortcuts()
+        if usesShortcut { enableSystemShortcuts() }
     }
 
     private func removeTap() {
@@ -149,7 +157,7 @@ final class CapsLockLayoutSwitcher {
               let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return }
         // 60 is "Select the previous input source", the same as the next one only with two layouts.
         // 61 is "Select next source in Input menu".
-        if pressSystemShortcut(sources.count == 2 ? "60" : "61") { return }
+        if usesShortcut, pressSystemShortcut(sources.count == 2 ? "60" : "61") { return }
         let index = sources.firstIndex { Self.id($0) == Self.id(current) } ?? -1
         let next = sources[(index + 1) % sources.count]
         let status = TISSelectInputSource(next)

@@ -2,7 +2,7 @@ import AppKit
 // Renders the SF Symbols used in the menu to docs/menu-icons for the README.
 // Usage: swift Scripts/render-menu-icons.swift docs/menu-icons
 let out = CommandLine.arguments[1]
-let names = ["pin","mic","exclamationmark.triangle","waveform","speaker.wave.2","sun.max","cup.and.saucer","moon.zzz","timer","infinity","display","powerplug","waveform.and.mic","slider.horizontal.3","globe","power","rectangle.portrait.and.arrow.right"]
+let names = ["pin","mic","exclamationmark.triangle","waveform","speaker.wave.2","sun.max","cup.and.saucer","timer","display","powerplug","waveform.and.mic","globe","power","rectangle.portrait.and.arrow.right"]
 let canvas: CGFloat = 40
 for n in names {
     let cfg = NSImage.SymbolConfiguration(pointSize: 28, weight: .regular)

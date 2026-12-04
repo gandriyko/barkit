@@ -9,9 +9,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
     private let dictationManager = DictationManager(settings: Settings())
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
-    private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
-    private let dictationItem = NSMenuItem(title: "Dictation", action: #selector(toggleDictation), keyEquivalent: "")
-    private let dictationOptionsItem = NSMenuItem(title: "Dictation Options", action: nil, keyEquivalent: "")
+    private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: nil, keyEquivalent: "")
+    private let layoutEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
+    private let layoutMethodItem = NSMenuItem(title: "Switch Method", action: nil, keyEquivalent: "")
+    /// representedObject: CapsLockLayoutSwitcher.usesShortcut.
+    private let layoutMethodItems = [("Directly", false), ("With Input Source Shortcut", true)].map { title, usesShortcut in
+        let item = NSMenuItem(title: title, action: #selector(selectLayoutMethod), keyEquivalent: "")
+        item.representedObject = usesShortcut
+        return item
+    }
+    private let dictationItem = NSMenuItem(title: "Dictation", action: nil, keyEquivalent: "")
+    private let dictationEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleDictation), keyEquivalent: "")
     private let dictationKeyItem = NSMenuItem(title: "Key", action: nil, keyEquivalent: "")
     private let dictationKeyItems = DictationManager.Key.allCases.map { key in
         let item = NSMenuItem(title: key.title, action: #selector(selectDictationKey), keyEquivalent: "")
@@ -35,20 +43,20 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         item.representedObject = mode
         return item
     }
-    /// Shown under the dictation item, one for each missing permission.
+    /// Shown under Enabled in the Dictation submenu, one for each missing permission.
     private let permissionItems = ["Microphone", "Accessibility"].map { name in
         let item = NSMenuItem(title: "Open \(name) Settings…", action: #selector(openPermissionSettings), keyEquivalent: "")
         item.representedObject = name
-        item.indentationLevel = 1
         item.isHidden = true
         return item
     }
     private let statusItem: NSStatusItem
     private let logger = Logger(subsystem: "com.barkit.app", category: "StatusBar")
     private let menu = NSMenu()
-    private let pinItem = NSMenuItem(title: "Pin Input", action: #selector(togglePin), keyEquivalent: "")
-    private let deviceItem = NSMenuItem(title: "Input Device", action: nil, keyEquivalent: "")
-    private let deviceMenu = NSMenu(title: "Input Device")
+    private let pinItem = NSMenuItem(title: "Pin Microphone", action: nil, keyEquivalent: "")
+    private let pinEnabledItem = NSMenuItem(title: "Enabled", action: #selector(togglePin), keyEquivalent: "")
+    /// Enabled, then the input devices: choosing one also turns Pin Microphone on.
+    private let deviceMenu = NSMenu(title: "Pin Microphone")
     private let microphoneVolumeItem = NSMenuItem(title: "Microphone Volume", action: nil, keyEquivalent: "")
     private let microphoneVolumeMenu = NSMenu(title: "Microphone Volume")
     private let outputVolumeItem = NSMenuItem(title: "Output Volume", action: nil, keyEquivalent: "")
@@ -57,7 +65,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let brightnessMenu = NSMenu(title: "Display Brightness")
     private let keepAwakeItem = NSMenuItem(title: "Keep Mac Awake", action: nil, keyEquivalent: "")
     private let keepAwakeMenu = NSMenu(title: "Keep Mac Awake")
-    private let keepAwakeOffItem = NSMenuItem(title: "Off", action: #selector(stopKeepingAwake), keyEquivalent: "")
+    /// On: awake until turned off. A timed item below sets a duration instead.
+    private let keepAwakeEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleKeepAwake), keyEquivalent: "")
     private let keepAwakeTimedItems = [
         ("30 Minutes", 30), ("1 Hour", 60), ("2 Hours", 120), ("3 Hours", 180), ("5 Hours", 300),
     ].map { title, minutes in
@@ -65,7 +74,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         item.tag = minutes * 60
         return item
     }
-    private let keepAwakeUntilOffItem = NSMenuItem(title: "Until Turned Off", action: #selector(keepAwakeUntilTurnedOff), keyEquivalent: "")
     private let keepDisplayOnItem = NSMenuItem(title: "Keep Display On", action: #selector(toggleKeepDisplayOn), keyEquivalent: "")
     private let keepAwakeOnPowerItem = NSMenuItem(
         title: "Turn On When Connected to Power",
@@ -168,13 +176,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func configureMenuIcons() {
         let icons: [(NSMenuItem, String)] = [
             (pinItem, "pin"),
-            (deviceItem, "mic"),
             (microphoneVolumeItem, "waveform"),
             (outputVolumeItem, "speaker.wave.2"),
             (brightnessItem, "sun.max"),
             (keepAwakeItem, "cup.and.saucer"),
-            (keepAwakeOffItem, "moon.zzz"),
-            (keepAwakeUntilOffItem, "infinity"),
             (keepDisplayOnItem, "display"),
             (keepAwakeOnPowerItem, "powerplug"),
             (dictationItem, "waveform.and.mic"),
@@ -188,11 +193,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func configureMenu() {
         configureMenuIcons()
 
-        pinItem.target = self
+        pinEnabledItem.target = self
+        pinItem.submenu = deviceMenu
         menu.addItem(pinItem)
-
-        deviceItem.submenu = deviceMenu
-        menu.addItem(deviceItem)
 
         microphoneVolumeItem.submenu = microphoneVolumeMenu
         menu.addItem(microphoneVolumeItem)
@@ -208,7 +211,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         keepAwakeItem.submenu = keepAwakeMenu
         menu.addItem(keepAwakeItem)
-        for item in [keepAwakeOffItem] + keepAwakeTimedItems + [keepAwakeUntilOffItem] {
+        keepAwakeEnabledItem.target = self
+        keepAwakeMenu.addItem(keepAwakeEnabledItem)
+        keepAwakeMenu.addItem(.separator())
+        for item in keepAwakeTimedItems {
             item.target = self
             keepAwakeMenu.addItem(item)
         }
@@ -219,8 +225,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         }
         updateKeepAwakeMenu()
 
-        dictationItem.target = self
+        let dictationMenu = NSMenu(title: "Dictation")
+        dictationItem.submenu = dictationMenu
         menu.addItem(dictationItem)
+        dictationEnabledItem.target = self
+        dictationMenu.addItem(dictationEnabledItem)
+        for item in permissionItems {
+            item.target = self
+            item.image = Self.symbol("gearshape", item.title)
+            dictationMenu.addItem(item)
+        }
+        dictationMenu.addItem(.separator())
         dictationKeyItem.submenu = NSMenu(title: "Key")
         dictationKeyItem.image = Self.symbol("keyboard", "Key")
         for item in dictationKeyItems {
@@ -233,28 +248,31 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             item.target = self
             dictationLanguageItem.submenu?.addItem(item)
         }
-        dictationOptionsItem.submenu = NSMenu(title: "Dictation Options")
-        dictationOptionsItem.submenu?.addItem(dictationKeyItem)
-        dictationOptionsItem.submenu?.addItem(dictationLanguageItem)
+        dictationMenu.addItem(dictationKeyItem)
+        dictationMenu.addItem(dictationLanguageItem)
         dictationModelItem.submenu = NSMenu(title: "Model")
         dictationModelItem.image = Self.symbol("cpu", "Model")
         for item in dictationModelItems {
             item.target = self
             dictationModelItem.submenu?.addItem(item)
         }
-        dictationOptionsItem.submenu?.addItem(dictationModelItem)
-        dictationOptionsItem.indentationLevel = 1
-        dictationOptionsItem.image = Self.symbol("slider.horizontal.3", "Dictation Options")
-        menu.addItem(dictationOptionsItem)
-        for item in permissionItems {
-            item.target = self
-            item.image = Self.symbol("gearshape", item.title)
-            menu.addItem(item)
-        }
+        dictationMenu.addItem(dictationModelItem)
         updateDictationItem()
 
-        layoutItem.target = self
+        let layoutMenu = NSMenu(title: "Switch Layout with Caps Lock")
+        layoutItem.submenu = layoutMenu
         menu.addItem(layoutItem)
+        layoutEnabledItem.target = self
+        layoutMenu.addItem(layoutEnabledItem)
+        layoutMenu.addItem(.separator())
+        layoutMethodItem.submenu = NSMenu(title: "Switch Method")
+        layoutMethodItem.image = Self.symbol("arrow.left.arrow.right", "Switch Method")
+        for item in layoutMethodItems {
+            item.target = self
+            layoutMethodItem.submenu?.addItem(item)
+        }
+        layoutMethodItems[1].toolTip = "Keeps the layout in Finder's rename field when \"Automatically switch to a document's input source\" is on"
+        layoutMenu.addItem(layoutMethodItem)
         updateLayoutItem()
 
         menu.addItem(.separator())
@@ -278,6 +296,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func apply(_ state: AudioState) {
         self.state = state
         pinItem.state = state.pinEnabled ? .on : .off
+        pinEnabledItem.state = pinItem.state
         updateStatusIcon()
         rebuildDeviceMenu(with: state.devices)
         rebuildMicrophoneVolumeMenu()
@@ -437,6 +456,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func rebuildDeviceMenu(with devices: [AudioDevice]) {
         deviceMenu.removeAllItems()
+        deviceMenu.addItem(pinEnabledItem)
+        deviceMenu.addItem(.separator())
 
         if state.pinEnabled,
            let pinnedUID = state.pinnedDeviceUID,
@@ -554,11 +575,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func updateKeepAwakeMenu() {
         let isActive = keepAwakeManager.isActive
         keepAwakeItem.state = isActive ? .on : .off
-        keepAwakeOffItem.state = isActive ? .off : .on
+        keepAwakeEnabledItem.state = keepAwakeItem.state
         for item in keepAwakeTimedItems {
             item.state = isActive && keepAwakeManager.selectedDuration == TimeInterval(item.tag) ? .on : .off
         }
-        keepAwakeUntilOffItem.state = isActive && keepAwakeManager.selectedDuration == nil ? .on : .off
         keepDisplayOnItem.state = keepAwakeManager.keepsDisplayAwake ? .on : .off
         keepAwakeOnPowerItem.state = keepAwakeManager.startsOnPower ? .on : .off
 
@@ -572,6 +592,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func updateDictationItem() {
         dictationItem.state = dictationManager.isEnabled ? .on : .off
+        dictationEnabledItem.state = dictationItem.state
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
@@ -608,16 +629,26 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         if layoutSwitcher.isBroken { layoutSwitcher.update() }
         let broken = layoutSwitcher.isBroken
         layoutItem.state = layoutSwitcher.isEnabled ? .on : .off
+        layoutEnabledItem.state = layoutItem.state
         layoutItem.title = broken ? "Switch Layout with Caps Lock — Allow Accessibility" : "Switch Layout with Caps Lock"
         layoutItem.toolTip = broken ? "System Settings → Privacy & Security → Accessibility" : nil
         layoutItem.image = broken
             ? Self.symbol("exclamationmark.triangle.fill", "Permission missing")?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.black, .systemYellow]))
             : Self.symbol("globe", "Switch Layout with Caps Lock")
+        for item in layoutMethodItems {
+            item.state = item.representedObject as? Bool == layoutSwitcher.usesShortcut ? .on : .off
+        }
     }
 
     @objc private func toggleLayoutSwitch() {
         layoutSwitcher.isEnabled.toggle()
+        updateLayoutItem()
+    }
+
+    @objc private func selectLayoutMethod(_ sender: NSMenuItem) {
+        guard let usesShortcut = sender.representedObject as? Bool else { return }
+        layoutSwitcher.usesShortcut = usesShortcut
         updateLayoutItem()
     }
 
@@ -649,16 +680,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         updateDictationItem()
     }
 
-    @objc private func stopKeepingAwake() {
-        keepAwakeManager.stop()
+    @objc private func toggleKeepAwake() {
+        if keepAwakeManager.isActive { keepAwakeManager.stop() } else { keepAwakeManager.start(duration: nil) }
     }
 
     @objc private func keepAwakeForDuration(_ sender: NSMenuItem) {
         keepAwakeManager.start(duration: TimeInterval(sender.tag))
-    }
-
-    @objc private func keepAwakeUntilTurnedOff() {
-        keepAwakeManager.start(duration: nil)
     }
 
     @objc private func toggleKeepDisplayOn() {
