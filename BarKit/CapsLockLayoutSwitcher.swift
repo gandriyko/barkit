@@ -9,15 +9,14 @@ import OSLog
 /// fires. By default it selects the
 /// next layout directly. Optionally it presses a system input source shortcut instead: with "Automatically
 /// switch to a document's input source" on, the focused text field doesn't record a TISSelectInputSource
-/// call from another app, so a field such as Finder's rename field goes back to the old layout.
+/// call from another app, so a field such as Finder's rename field goes back to the old layout. BarKit never
+/// turns the system shortcuts on: Control-Space is also autocomplete in editors and terminals.
 final class CapsLockLayoutSwitcher {
     /// HID usages: Caps Lock becomes F18, a key that Mac keyboards don't have.
     private static let capsLockUsage = 0x7_0000_0039
     private static let f18Usage = 0x7_0000_006D
     private static let hotKeysDomain = "com.apple.symbolichotkeys" as CFString
     private static let hotKeysKey = "AppleSymbolicHotKeys" as CFString
-    /// macOS's own combinations: Control-Space and Control-Option-Space.
-    private static let defaultHotKeys = ["60": [32, kVK_Space, 0x40000], "61": [32, kVK_Space, 0xC0000]]
 
     private let settings: Settings
     static let hotKeyID = EventHotKeyID(signature: OSType(0x424B_434C), id: 1) // "BKCL"
@@ -37,10 +36,7 @@ final class CapsLockLayoutSwitcher {
 
     var usesShortcut: Bool {
         get { settings.capsLockUsesShortcut }
-        set {
-            settings.capsLockUsesShortcut = newValue
-            if newValue, hotKey != nil { enableSystemShortcuts() }
-        }
+        set { settings.capsLockUsesShortcut = newValue }
     }
 
     /// True when the switch is on but can't work: F18 is taken, or the shortcut can't be pressed
@@ -81,7 +77,6 @@ final class CapsLockLayoutSwitcher {
             return
         }
         remap(on: true)
-        if usesShortcut { enableSystemShortcuts() }
     }
 
     private func removeHotKey() {
@@ -120,25 +115,6 @@ final class CapsLockLayoutSwitcher {
     private func systemHotKeys() -> [String: Any] {
         CFPreferencesAppSynchronize(Self.hotKeysDomain)
         return CFPreferencesCopyAppValue(Self.hotKeysKey, Self.hotKeysDomain) as? [String: Any] ?? [:]
-    }
-
-    /// Turns on the input source shortcuts that selectNextLayout() presses, keeping the user's combinations.
-    /// macOS has no public API for this: activateSettings makes the change apply without logging out.
-    private func enableSystemShortcuts() {
-        var hotKeys = systemHotKeys()
-        var changed = false
-        for (id, parameters) in Self.defaultHotKeys {
-            var hotKey = hotKeys[id] as? [String: Any] ?? [:]
-            guard hotKey["enabled"] as? Bool != true else { continue }
-            hotKey["enabled"] = true
-            if hotKey["value"] == nil { hotKey["value"] = ["type": "standard", "parameters": parameters] as [String: Any] }
-            hotKeys[id] = hotKey
-            changed = true
-        }
-        guard changed else { return }
-        CFPreferencesSetAppValue(Self.hotKeysKey, hotKeys as CFDictionary, Self.hotKeysDomain)
-        CFPreferencesAppSynchronize(Self.hotKeysDomain)
-        run("/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings", ["-u"])
     }
 
     private func selectNextLayout() {
