@@ -6,17 +6,12 @@ import OSLog
 /// tap from a hold and misses taps during fast typing. BarKit remaps Caps Lock to F18 with hidutil, so
 /// the Caps Lock state never toggles, and catches F18 as a Carbon hot key. An event tap gets no key events
 /// while an app holds Secure Event Input (Chrome leaves it on after a password field); a hot key still
-/// fires. By default it selects the
-/// next layout directly. Optionally it presses a system input source shortcut instead: with "Automatically
-/// switch to a document's input source" on, the focused text field doesn't record a TISSelectInputSource
-/// call from another app, so a field such as Finder's rename field goes back to the old layout. BarKit never
-/// turns the system shortcuts on: Control-Space is also autocomplete in editors and terminals.
+/// fires. It selects the next layout with TISSelectInputSource. It doesn't press the system input source
+/// shortcuts: Control-Space is also autocomplete in editors and terminals.
 final class CapsLockLayoutSwitcher {
     /// HID usages: Caps Lock becomes F18, a key that Mac keyboards don't have.
     private static let capsLockUsage = 0x7_0000_0039
     private static let f18Usage = 0x7_0000_006D
-    private static let hotKeysDomain = "com.apple.symbolichotkeys" as CFString
-    private static let hotKeysKey = "AppleSymbolicHotKeys" as CFString
 
     private let settings: Settings
     static let hotKeyID = EventHotKeyID(signature: OSType(0x424B_434C), id: 1) // "BKCL"
@@ -34,14 +29,8 @@ final class CapsLockLayoutSwitcher {
         }
     }
 
-    var usesShortcut: Bool {
-        get { settings.capsLockUsesShortcut }
-        set { settings.capsLockUsesShortcut = newValue }
-    }
-
-    /// True when the switch is on but can't work: F18 is taken, or the shortcut can't be pressed
-    /// without Accessibility.
-    var isBroken: Bool { isEnabled && (hotKey == nil || usesShortcut && !AXIsProcessTrusted()) }
+    /// True when the switch is on but can't work: another app took F18.
+    var isBroken: Bool { isEnabled && hotKey == nil }
 
     init(settings: Settings) {
         self.settings = settings
@@ -112,11 +101,6 @@ final class CapsLockLayoutSwitcher {
         }
     }
 
-    private func systemHotKeys() -> [String: Any] {
-        CFPreferencesAppSynchronize(Self.hotKeysDomain)
-        return CFPreferencesCopyAppValue(Self.hotKeysKey, Self.hotKeysDomain) as? [String: Any] ?? [:]
-    }
-
     private func selectNextLayout() {
         let filter = [
             kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource!,
@@ -125,50 +109,10 @@ final class CapsLockLayoutSwitcher {
         guard let sources = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource],
               !sources.isEmpty,
               let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return }
-        // 60 is "Select the previous input source", the same as the next one only with two layouts.
-        // 61 is "Select next source in Input menu".
-        if usesShortcut, pressSystemShortcut(sources.count == 2 ? "60" : "61") { return }
         let index = sources.firstIndex { Self.id($0) == Self.id(current) } ?? -1
         let next = sources[(index + 1) % sources.count]
         let status = TISSelectInputSource(next)
         if status != noErr { logger.error("Cannot select \(Self.id(next), privacy: .public): \(status)") }
-    }
-
-    /// Returns false when the shortcut is off in System Settings → Keyboard → Keyboard Shortcuts.
-    private func pressSystemShortcut(_ id: String) -> Bool {
-        // The parameters are character, key code and modifiers.
-        guard let hotKey = systemHotKeys()[id] as? [String: Any],
-              hotKey["enabled"] as? Bool == true,
-              let parameters = (hotKey["value"] as? [String: Any])?["parameters"] as? [Int],
-              parameters.count == 3 else { return false }
-        let code = CGKeyCode(parameters[1])
-        let modifiers = [
-            (CGEventFlags.maskControl, kVK_Control),
-            (.maskAlternate, kVK_Option),
-            (.maskShift, kVK_Shift),
-            (.maskCommand, kVK_Command),
-        ].filter { CGEventFlags(rawValue: UInt64(parameters[2])).contains($0.0) }
-        let source = CGEventSource(stateID: .privateState)
-        func post(_ key: CGKeyCode, down: Bool, _ flags: CGEventFlags) {
-            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down) else { return }
-            event.flags = flags
-            event.post(tap: .cghidEventTap)
-        }
-        var flags: CGEventFlags = []
-        for (flag, key) in modifiers {
-            flags.insert(flag)
-            post(CGKeyCode(key), down: true, flags)
-        }
-        post(code, down: true, flags)
-        post(code, down: false, flags)
-        // macOS may undo the switch when the modifiers go up together with the key.
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30)) {
-            for (flag, key) in modifiers.reversed() {
-                flags.remove(flag)
-                post(CGKeyCode(key), down: false, flags)
-            }
-        }
-        return true
     }
 
     private static func id(_ source: TISInputSource) -> String {

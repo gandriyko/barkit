@@ -7,7 +7,7 @@ let names = [
     "slider.horizontal.3", "mic.fill", "speaker.wave.2.fill", "sun.max.fill",
     "cup.and.saucer", "timer", "display", "powerplug",
     "waveform.and.mic", "gearshape", "keyboard", "character.bubble", "cpu",
-    "globe", "arrow.left.arrow.right",
+    "globe",
     "power", "rectangle.portrait.and.arrow.right",
 ]
 let canvas: CGFloat = 40

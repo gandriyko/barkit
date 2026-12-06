@@ -28,7 +28,6 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | <img src="menu-icons/cpu.png" width="18" alt=""> | &nbsp;&nbsp;Model | Fast (large-v3-turbo) or Accurate (large-v3); BarKit downloads a missing one |
 | <img src="menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout. See [Caps Lock layout switch](caps-lock.md) |
 | | &nbsp;&nbsp;Enabled | Turns the Caps Lock switch on or off |
-| <img src="menu-icons/arrow.left.arrow.right.png" width="18" alt=""> | &nbsp;&nbsp;Switch Method | Directly (default) or With Input Source Shortcut |
 | <img src="menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
 | <img src="menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
 

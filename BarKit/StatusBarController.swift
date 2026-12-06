@@ -11,13 +11,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
     private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: nil, keyEquivalent: "")
     private let layoutEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
-    private let layoutMethodItem = NSMenuItem(title: "Switch Method", action: nil, keyEquivalent: "")
-    /// representedObject: CapsLockLayoutSwitcher.usesShortcut.
-    private let layoutMethodItems = [("Directly", false), ("With Input Source Shortcut", true)].map { title, usesShortcut in
-        let item = NSMenuItem(title: title, action: #selector(selectLayoutMethod), keyEquivalent: "")
-        item.representedObject = usesShortcut
-        return item
-    }
     private let dictationItem = NSMenuItem(title: "Dictation", action: nil, keyEquivalent: "")
     private let dictationEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleDictation), keyEquivalent: "")
     private let dictationKeyItem = NSMenuItem(title: "Key", action: nil, keyEquivalent: "")
@@ -251,15 +244,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(layoutItem)
         layoutEnabledItem.target = self
         layoutMenu.addItem(layoutEnabledItem)
-        layoutMenu.addItem(.separator())
-        layoutMethodItem.submenu = NSMenu(title: "Switch Method")
-        layoutMethodItem.image = Self.symbol("arrow.left.arrow.right", "Switch Method")
-        for item in layoutMethodItems {
-            item.target = self
-            layoutMethodItem.submenu?.addItem(item)
-        }
-        layoutMethodItems[1].toolTip = "Keeps the layout in Finder's rename field when \"Automatically switch to a document's input source\" is on"
-        layoutMenu.addItem(layoutMethodItem)
         updateLayoutItem()
 
         menu.addItem(.separator())
@@ -604,30 +588,21 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func updateLayoutItem() {
-        // F18 may be free or Accessibility granted since the last try: register again.
+        // F18 may be free since the last try: register again.
         if layoutSwitcher.isBroken { layoutSwitcher.update() }
         let broken = layoutSwitcher.isBroken
         layoutItem.state = layoutSwitcher.isEnabled ? .on : .off
         layoutEnabledItem.state = layoutItem.state
-        layoutItem.title = broken ? "Switch Layout with Caps Lock — Allow Accessibility" : "Switch Layout with Caps Lock"
-        layoutItem.toolTip = broken ? "System Settings → Privacy & Security → Accessibility" : nil
+        layoutItem.title = broken ? "Switch Layout with Caps Lock — F18 Is Taken" : "Switch Layout with Caps Lock"
+        layoutItem.toolTip = broken ? "Another app uses F18 as a hot key" : nil
         layoutItem.image = broken
-            ? Self.symbol("exclamationmark.triangle.fill", "Permission missing")?
+            ? Self.symbol("exclamationmark.triangle.fill", "F18 is taken")?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.black, .systemYellow]))
             : Self.symbol("globe", "Switch Layout with Caps Lock")
-        for item in layoutMethodItems {
-            item.state = item.representedObject as? Bool == layoutSwitcher.usesShortcut ? .on : .off
-        }
     }
 
     @objc private func toggleLayoutSwitch() {
         layoutSwitcher.isEnabled.toggle()
-        updateLayoutItem()
-    }
-
-    @objc private func selectLayoutMethod(_ sender: NSMenuItem) {
-        guard let usesShortcut = sender.representedObject as? Bool else { return }
-        layoutSwitcher.usesShortcut = usesShortcut
         updateLayoutItem()
     }
 

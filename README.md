@@ -32,7 +32,7 @@ Pin your microphone, adjust volume and brightness, keep your Mac awake, dictate 
 | 🌐 | **[Caps Lock Layout Switch](docs/caps-lock.md)** | Caps Lock switches to the next keyboard layout on every press, with no delay and no missed presses |
 | 🚀 | **Launch at Login** | Starts with your Mac via `SMAppService` |
 
-BarKit never changes the default output device and never asks for screen-recording permission. It records audio and asks for microphone and accessibility permission only when **Dictation** is on. **Switch Layout with Caps Lock** also needs accessibility permission.
+BarKit never changes the default output device and never asks for screen-recording permission. It records audio and asks for microphone and accessibility permission only when **Dictation** is on.
 
 ## Quick start
 

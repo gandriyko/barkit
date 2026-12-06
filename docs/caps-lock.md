@@ -2,10 +2,10 @@
 
 macOS's own Caps Lock and 🌐 switching waits to tell a tap from a hold and misses presses during fast typing. BarKit remaps Caps Lock to F18 with `hidutil` and selects the next layout directly.
 
-- With **Automatically switch to a document's input source** on, some text fields, such as Finder's rename field, don't record a direct switch and go back to the old layout. For this case, choose **Switch Layout with Caps Lock → Switch Method → With Input Source Shortcut**.
-- With that method, BarKit presses a system shortcut: **Select the previous input source** with two layouts, **Select next source in Input menu** with more. Turn them on yourself in **System Settings → Keyboard → Keyboard Shortcuts → Input Sources**. BarKit doesn't turn them on: <kbd>⌃</kbd> <kbd>Space</kbd> is also autocomplete in many apps. If a shortcut is off, BarKit selects the layout directly.
+- BarKit doesn't use the system input source shortcuts, so <kbd>⌃</kbd> <kbd>Space</kbd> stays free for autocomplete.
+- With **Automatically switch to a document's input source** on, some text fields, such as Finder's rename field, don't record the switch and go back to the old layout. Turn that setting off in **System Settings → Keyboard → Input Sources**.
 - Caps Lock no longer turns on capital letters; use Shift.
 - BarKit removes the remap when you turn the switch off or quit BarKit.
 - It cycles through the layouts in **System Settings → Keyboard → Input Sources**.
-- It needs Accessibility permission. Without it, the item shows a yellow warning icon.
+- If another app took F18 as a hot key, the item shows a yellow warning icon.
 - Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "CapsLockLayout"'`

@@ -13,7 +13,6 @@ final class Settings {
         static let dictationLanguage = "dictationLanguage"
         static let dictationModel = "dictationModel"
         static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
-        static let capsLockUsesShortcut = "capsLockUsesShortcut"
     }
 
     private let defaults: UserDefaults
@@ -75,11 +74,5 @@ final class Settings {
     var capsLockSwitchesLayout: Bool {
         get { defaults.bool(forKey: Key.capsLockSwitchesLayout) }
         set { defaults.set(newValue, forKey: Key.capsLockSwitchesLayout) }
-    }
-
-    /// Off (the default): Caps Lock selects the layout directly. On: it presses the input source shortcut.
-    var capsLockUsesShortcut: Bool {
-        get { defaults.bool(forKey: Key.capsLockUsesShortcut) }
-        set { defaults.set(newValue, forKey: Key.capsLockUsesShortcut) }
     }
 }
