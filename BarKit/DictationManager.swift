@@ -669,8 +669,11 @@ final class DictationManager {
         for character in text {
             if chunks[chunks.count - 1].utf16.count + character.utf16.count > 20 { chunks.append("") }
             chunks[chunks.count - 1].append(character)
+            // A terminal types only the space of an event that starts with one ("два,  дев'ять" for
+            // "два, три, …, дев'ять"), so a leading space goes alone.
+            if character.isWhitespace, chunks[chunks.count - 1].count == 1 { chunks.append("") }
         }
-        for chunk in chunks {
+        for chunk in chunks where !chunk.isEmpty {
             let units = Array(chunk.utf16)
             for keyDown in [true, false] {
                 let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: keyDown)
