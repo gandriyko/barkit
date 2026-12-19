@@ -72,9 +72,9 @@ final class Settings {
         set { defaults.set(newValue, forKey: Key.dictationModel) }
     }
 
-    /// On by default.
+    /// Off by default.
     var dictationPreview: Bool {
-        get { defaults.object(forKey: Key.dictationPreview) as? Bool ?? true }
+        get { defaults.bool(forKey: Key.dictationPreview) }
         set { defaults.set(newValue, forKey: Key.dictationPreview) }
     }
 
