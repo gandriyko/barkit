@@ -11,8 +11,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
     private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: nil, keyEquivalent: "")
     private let layoutEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
+    private let dictationPreview = DictationPreview()
     private let dictationItem = NSMenuItem(title: "Dictation", action: nil, keyEquivalent: "")
     private let dictationEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleDictation), keyEquivalent: "")
+    private let dictationPreviewItem = NSMenuItem(title: "Show Text While Speaking", action: #selector(toggleDictationPreview), keyEquivalent: "")
     private let dictationKeyItem = NSMenuItem(title: "Key", action: nil, keyEquivalent: "")
     private let dictationKeyItems = DictationManager.Key.allCases.map { key in
         let item = NSMenuItem(title: key.title, action: #selector(selectDictationKey), keyEquivalent: "")
@@ -113,6 +115,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             self?.updateDictationItem()
             self?.updateStatusIcon()
         }
+        dictationManager.onPreview = { [weak self] in self?.dictationPreview.show($0) }
         dictationManager.onLevels = { [weak self] in
             guard let self else { return }
             self.statusItem.button?.image = Self.levelsImage(self.dictationManager.levels)
@@ -237,6 +240,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             dictationModelItem.submenu?.addItem(item)
         }
         dictationMenu.addItem(dictationModelItem)
+        dictationMenu.addItem(.separator())
+        dictationPreviewItem.target = self
+        dictationMenu.addItem(dictationPreviewItem)
         updateDictationItem()
 
         let layoutMenu = NSMenu(title: "Switch Layout with Caps Lock")
@@ -556,6 +562,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private func updateDictationItem() {
         dictationItem.state = dictationManager.isEnabled ? .on : .off
         dictationEnabledItem.state = dictationItem.state
+        dictationPreviewItem.state = dictationManager.showsPreview ? .on : .off
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
@@ -631,6 +638,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleDictation() {
         dictationManager.isEnabled.toggle()
+        updateDictationItem()
+    }
+
+    @objc private func toggleDictationPreview() {
+        dictationManager.showsPreview.toggle()
         updateDictationItem()
     }
 

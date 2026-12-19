@@ -17,6 +17,7 @@ for required_file in \
     "$source_dir/AudioDevice.swift" \
     "$source_dir/AudioManager.swift" \
     "$source_dir/DictationManager.swift" \
+    "$source_dir/DictationPreview.swift" \
     "$source_dir/DisplayDevice.swift" \
     "$source_dir/DisplayManager.swift" \
     "$source_dir/CapsLockLayoutSwitcher.swift" \
@@ -45,6 +46,7 @@ sources=(
     "$source_dir/AudioDevice.swift"
     "$source_dir/AudioManager.swift"
     "$source_dir/DictationManager.swift"
+    "$source_dir/DictationPreview.swift"
     "$source_dir/DisplayDevice.swift"
     "$source_dir/DisplayManager.swift"
     "$source_dir/CapsLockLayoutSwitcher.swift"

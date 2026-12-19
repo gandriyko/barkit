@@ -6,8 +6,9 @@ import OSLog
 /// Global dictation: the dictation key (F5, right Option or Option-Space) starts recording, the key again transcribes the speech locally with whisper.cpp
 /// and types the text into the frontmost app. whisper.cpp and the models come from Homebrew and
 /// ~/.local/share/whisper-cpp, the same setup as Herdr's status-copy dictation.
-/// ponytail: whole recording at the end. Streaming chunks while speaking was tried and dropped: Whisper
-/// loses and garbles words on short pieces, and pauses inside words ("текст", "п'ять") cut them.
+/// ponytail: the typed text comes from the whole recording at the end. Typing chunks while speaking was tried
+/// and dropped: Whisper loses and garbles words on short pieces, and pauses inside words ("текст", "п'ять")
+/// cut them. While the user speaks, a preview transcribes the recording so far again and again (`nextPreview`).
 final class DictationManager {
     /// `starting` lasts until the microphone gives its first audio, about 0.2 s: speech before that is lost.
     enum Phase { case idle, starting, recording, transcribing }
@@ -109,6 +110,24 @@ final class DictationManager {
     /// Called about 20 times a second while recording, after `levels` changes.
     var onLevels: (() -> Void)?
 
+    /// The curl of the preview in work. Main thread only.
+    private var preview: Process?
+    /// A preview takes only the newest audio, so its time doesn't grow with the recording.
+    private static let previewSeconds = 20
+    /// How much of the recording the preview in work takes, and when it started.
+    private var previewBytes = 0
+    private var previewStart = Date()
+    /// The last finished preview. With no speech after it, its text is the final one (`covers`).
+    private var ready: (text: String, language: String, bytes: Int, cut: Bool)?
+    /// The whole recording while its final text comes from the preview still in work.
+    private var awaited: Data?
+    /// This much silence is a pause: a preview of everything said so far starts at once.
+    private static let pauseSeconds: TimeInterval = 0.7
+    /// The level that may be quiet speech: -44 dB, under `speechLevel`, so that no quiet word gets lost.
+    private static let quietLevel: Float = 0.15
+    /// Called with the text recognized so far, and with "" when the dictation ends.
+    var onPreview: ((String) -> Void)?
+
     private(set) var phase = Phase.idle
     /// The last problem to show in the menu, cleared by the next recording.
     private(set) var message: String?
@@ -148,6 +167,19 @@ final class DictationManager {
         set {
             settings.dictationModel = newValue.rawValue
             downloadIfMissing()
+        }
+    }
+
+    /// Shows the text while the user speaks. A change works at once, also during a recording.
+    var showsPreview: Bool {
+        get { settings.dictationPreview }
+        set {
+            settings.dictationPreview = newValue
+            if newValue { return nextPreview() }
+            onPreview?("")
+            guard awaited == nil else { return } // the final text comes from this preview
+            preview?.terminate()
+            preview = nil
         }
     }
 
@@ -337,6 +369,8 @@ final class DictationManager {
         updateLevelTimer()
         logger.notice("Dictation phase \(String(describing: phase), privacy: .public): \(message ?? "ok", privacy: .public)")
         if message != nil { NSSound.beep() }
+        if phase == .recording { nextPreview() }
+        if phase == .idle { onPreview?("") }
         onStateChange?()
     }
 
@@ -348,6 +382,7 @@ final class DictationManager {
         let start = Date()
         var heard = false
         var lastSpeech = start
+        var paused = true
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self else { return }
             let level = Self.level(self.pcm)
@@ -361,6 +396,10 @@ final class DictationManager {
                 }
                 heard = true
                 lastSpeech = now
+                paused = false
+            } else if !paused, now.timeIntervalSince(lastSpeech) >= Self.pauseSeconds {
+                paused = true
+                self.previewPause()
             }
             // A forgotten recording: drop it, so the text doesn't land in whatever app is in front by then.
             if now.timeIntervalSince(start) > TimeInterval(Self.maxSeconds) {
@@ -448,6 +487,7 @@ final class DictationManager {
         }
         recorder = engine
         pcm = Data()
+        ready = nil
         set(.starting)
         // The silence timeouts run only once the tick played: a mic that never gives sound would hang here.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.silenceSeconds) {
@@ -485,6 +525,13 @@ final class DictationManager {
     private func stopRecording() {
         guard let engine = recorder, !stopping else { return }
         stopping = true
+        // whisper-server takes one request at a time and drops one whose client is gone. The tail gives it the
+        // time for that, so the final text doesn't wait for a preview. A preview with all the speech goes on:
+        // its text is the final one.
+        if cancelled || !previewIsWhole(pcm) {
+            preview?.terminate()
+            preview = nil
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + (cancelled ? 0 : Self.tailSeconds)) {
             engine.stop()
             engine.inputNode.removeTap(onBus: 0)
@@ -510,26 +557,123 @@ final class DictationManager {
             return set(.idle, message: "Recording failed: no audio")
         }
         set(.transcribing)
-        let audio = pcm, server = self.server
+        let audio = pcm
         pcm = Data()
+        if preview != nil, previewIsWhole(audio) {
+            awaited = audio // nextPreview goes on with finish(audio)
+        } else {
+            preview?.terminate() // speech came in the tail
+            preview = nil
+            finish(audio)
+        }
+    }
+
+    /// Types the text of the whole recording: the last preview's when no speech came after it, else a new one.
+    private func finish(_ audio: Data) {
+        if let ready, !ready.cut, Self.covers(ready.bytes, audio) {
+            logger.notice("Final text from the preview of \(ready.bytes) bytes")
+            return finish(ready.text, ready.language, nil)
+        }
+        let server = self.server
         DispatchQueue.global().async {
             let (text, language, error) = self.transcribe(audio, server)
+            DispatchQueue.main.async { self.finish(text, language, error) }
+        }
+    }
+
+    private func finish(_ text: String, _ language: String, _ error: String?) {
+        stopServer()
+        if error == nil, !text.isEmpty { lastLanguage = language }
+        if cancelled {
+            cancelled = false
+            return set(.idle)
+        }
+        if let error { return set(.idle, message: error) }
+        if text.isEmpty { return set(.idle, message: "No speech heard") }
+        guard AXIsProcessTrusted() else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            return set(.idle, message: "Copied. Allow Accessibility for BarKit to type")
+        }
+        type(text)
+        set(.idle)
+    }
+
+    /// True when the first `bytes` of the audio hold all its speech: from 0.3 s before that point on there is
+    /// at most 0.1 s of sound, such as the click of the dictation key.
+    private static func covers(_ bytes: Int, _ audio: Data) -> Bool {
+        var loud = 0
+        var start = max(bytes - 9600, 0)
+        while start < audio.count, loud < 3 {
+            let end = min(start + 1600, audio.count) // 50 ms
+            if level(audio[start..<end]) >= quietLevel { loud += 1 }
+            start = end
+        }
+        return loud < 3
+    }
+
+    /// True when the preview in work takes the recording from its start and no speech came after that.
+    private func previewIsWhole(_ audio: Data) -> Bool {
+        previewBytes <= Self.previewSeconds * 32000 && Self.covers(previewBytes, audio)
+    }
+
+    /// The user paused: don't wait for a preview that started before the last words. One in work for over 1 s
+    /// ends soon, and stopping it at every short pause would never show a text.
+    private func previewPause() {
+        if preview != nil, !Self.covers(previewBytes, pcm), Date().timeIntervalSince(previewStart) < 1 {
+            preview?.terminate()
+            preview = nil
+        }
+        nextPreview()
+    }
+
+    /// Transcribes the recording so far for `onPreview`, then starts over with the audio that came meanwhile.
+    /// A failed preview is skipped: only the final transcription reports problems.
+    private func nextPreview() {
+        guard showsPreview, phase == .recording, !stopping, preview == nil, let engine = recorder else { return }
+        func again(after delay: TimeInterval) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if self.recorder === engine { self.nextPreview() }
+            }
+        }
+        // The model is still loading, or there is under 1 s of audio.
+        guard pcm.count >= 32000, FileManager.default.fileExists(atPath: Self.socket) else { return again(after: 0.2) }
+        // Silence since the last preview: its text is complete.
+        if let ready, Self.covers(ready.bytes, pcm) { return again(after: 0.2) }
+        let bytes = pcm.count, language = self.language
+        let cut = pcm.count > Self.previewSeconds * 32000
+        let wav = NSTemporaryDirectory() + "barkit-preview-\(UUID().uuidString).wav"
+        // Whisper sometimes repeats itself on a phrase cut in the middle, for up to 7 s: give up after 4 s.
+        let process = Self.curl(wav, language: language, prompt: Self.prompt(language == "auto" ? "uk" : language), maxSeconds: 4)
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard FileManager.default.createFile(atPath: wav, contents: Self.wav(pcm.suffix(Self.previewSeconds * 32000))),
+              (try? process.run()) != nil else {
+            try? FileManager.default.removeItem(atPath: wav)
+            return again(after: 1)
+        }
+        preview = process
+        previewBytes = bytes
+        previewStart = Date()
+        DispatchQueue.global().async {
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            try? FileManager.default.removeItem(atPath: wav)
+            let json = process.terminationStatus == 0 ? (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] : nil
             DispatchQueue.main.async {
-                self.stopServer()
-                if error == nil, !text.isEmpty { self.lastLanguage = language }
-                if self.cancelled {
-                    self.cancelled = false
-                    return self.set(.idle)
+                guard self.preview === process else { return } // stopped meanwhile
+                self.preview = nil
+                let text = json.map(Self.text) ?? ""
+                if !text.isEmpty {
+                    self.ready = (text, language == "auto" ? json?["language"] as? String ?? language : language, bytes, cut)
+                    if self.showsPreview { self.onPreview?(cut ? "…" + text : text) }
                 }
-                if let error { return self.set(.idle, message: error) }
-                if text.isEmpty { return self.set(.idle, message: "No speech heard") }
-                guard AXIsProcessTrusted() else {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
-                    return self.set(.idle, message: "Copied. Allow Accessibility for BarKit to type")
+                if let audio = self.awaited {
+                    self.awaited = nil
+                    return self.finish(audio)
                 }
-                self.type(text)
-                self.set(.idle)
+                again(after: 0.2)
             }
         }
     }
@@ -598,22 +742,32 @@ final class DictationManager {
         // detected one, as a word: "ukrainian".
         let spoken = language == "auto" ? json["language"] as? String ?? language : language
         logger.notice("Language \(spoken, privacy: .public)")
-        let cleaned = (json["text"] as? String ?? "")
+        let cleaned = Self.text(json)
+        logger.notice("\(chunk.count) bytes in, \(cleaned.count) characters out")
+        return (cleaned, spoken, nil)
+    }
+
+    /// The clean text of a whisper-server answer.
+    private static func text(_ json: [String: Any]) -> String {
+        (json["text"] as? String ?? "")
             .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
             // Whisper closes every recording with a period. "?", "!" and "..." stay.
             .replacingOccurrences(of: "(?<!\\.)\\.$", with: "", options: .regularExpression)
-        logger.notice("\(chunk.count) bytes in, \(cleaned.count) characters out")
-        return (cleaned, spoken, nil)
+    }
+
+    /// The curl of one request to whisper-server, not started yet. `maxSeconds` 0 is no limit.
+    private static func curl(_ wav: String, language: String, prompt: String, maxSeconds: Int = 0) -> Process {
+        shell(
+            "exec curl -sS --fail-with-body --max-time \"$5\" --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=verbose_json --form-string \"language=$3\" --form-string \"prompt=$4\"",
+            [socket, wav, language, prompt, String(maxSeconds)]
+        )
     }
 
     /// One request to whisper-server: its verbose JSON answer, or a problem.
     private func inference(_ wav: String, language: String, prompt: String) -> (json: [String: Any]?, error: String?) {
-        let process = Self.shell(
-            "exec curl -sS --fail-with-body --unix-socket \"$1\" http://localhost/inference -F \"file=@$2\" --form-string response_format=verbose_json --form-string \"language=$3\" --form-string \"prompt=$4\"",
-            [Self.socket, wav, language, prompt]
-        )
+        let process = Self.curl(wav, language: language, prompt: prompt)
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
         process.standardError = errors
@@ -719,6 +873,7 @@ final class DictationManager {
 
     deinit {
         recorder?.stop()
+        preview?.terminate()
         server?.terminate()
         removeHotKey()
     }
