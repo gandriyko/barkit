@@ -27,7 +27,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>BarKit records your voice for dictation and turns it into text on this Mac.</string>
+	<string>BarKit records your voice for dictation and turns it into text on this Mac, or with OpenAI if you choose the Cloud model.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

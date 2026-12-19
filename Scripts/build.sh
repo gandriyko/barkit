@@ -24,6 +24,8 @@ for required_file in \
     "$source_dir/Bridging-Header.h" \
     "$source_dir/LoginItemManager.swift" \
     "$source_dir/KeepAwakeManager.swift" \
+    "$source_dir/OpenAILiveTranscriber.swift" \
+    "$source_dir/OpenAITranscriber.swift" \
     "$source_dir/Settings.swift" \
     "$source_dir/StatusBarController.swift" \
     "$source_dir/Info.plist" \
@@ -52,6 +54,8 @@ sources=(
     "$source_dir/CapsLockLayoutSwitcher.swift"
     "$source_dir/LoginItemManager.swift"
     "$source_dir/KeepAwakeManager.swift"
+    "$source_dir/OpenAILiveTranscriber.swift"
+    "$source_dir/OpenAITranscriber.swift"
     "$source_dir/Settings.swift"
     "$source_dir/StatusBarController.swift"
 )

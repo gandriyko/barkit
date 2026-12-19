@@ -66,7 +66,7 @@ final class Settings {
         set { defaults.set(newValue, forKey: Key.dictationLanguage) }
     }
 
-    /// The Whisper model file name in ~/.local/share/whisper-cpp; nil for the default.
+    /// DictationManager.Model: a file name in ~/.local/share/whisper-cpp or "gpt-transcribe"; nil for the default.
     var dictationModel: String? {
         get { defaults.string(forKey: Key.dictationModel) }
         set { defaults.set(newValue, forKey: Key.dictationModel) }

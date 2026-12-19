@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import OSLog
 
 /// Global dictation: the dictation key (F5, right Option or Option-Space) starts recording, the key again transcribes the speech locally with whisper.cpp
-/// and types the text into the frontmost app. whisper.cpp and the models come from Homebrew and
+/// (or with OpenAI, when the Cloud model is chosen) and types the text into the frontmost app. whisper.cpp and the models come from Homebrew and
 /// ~/.local/share/whisper-cpp, the same setup as Herdr's status-copy dictation.
 /// ponytail: the typed text comes from the whole recording at the end. Typing chunks while speaking was tried
 /// and dropped: Whisper loses and garbles words on short pieces, and pauses inside words ("текст", "п'ять")
@@ -26,15 +26,17 @@ final class DictationManager {
         }
     }
 
-    /// The Whisper model. BarKit downloads the chosen one when it is missing.
+    /// The speech model. BarKit downloads the chosen Whisper model when it is missing; `cloud` runs at OpenAI.
     enum Model: String, CaseIterable {
         case fast = "ggml-large-v3-turbo.bin"
         case accurate = "ggml-large-v3.bin"
+        case cloud = "gpt-transcribe"
 
         var title: String {
             switch self {
             case .fast: "Fast (large-v3-turbo, 1.6 GB)"
             case .accurate: "Accurate (large-v3, 3.1 GB)"
+            case .cloud: "Cloud (OpenAI gpt-transcribe, paid)"
             }
         }
 
@@ -43,6 +45,7 @@ final class DictationManager {
             switch self {
             case .fast: 1_624_555_275
             case .accurate: 3_095_033_483
+            case .cloud: 0
             }
         }
 
@@ -93,6 +96,13 @@ final class DictationManager {
     private static let tailSeconds: TimeInterval = 0.3
     /// Loads the model while the user speaks, so the text comes about 0.9 s sooner after F5.
     private var server: Process?
+    /// The OpenAI key while the recording in work goes to the cloud, nil for a local one. Set when it starts, so
+    /// a change of the model during a recording counts from the next one.
+    private var cloudKey: String?
+    /// The cloud session that gives the text while the user speaks, when the preview is on.
+    private var live: OpenAILiveTranscriber?
+    /// The live session got the start of the recording: some speech was heard.
+    private var liveStarted = false
     /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
     private var language = "uk"
     /// The language of the last transcribed recording, for the menu. In "auto", Whisper's detected one.
@@ -193,7 +203,7 @@ final class DictationManager {
     /// Dictation goes on meanwhile with a model already here.
     func downloadIfMissing() {
         let model = self.model
-        guard isEnabled, !model.isDownloaded, downloading == nil else { return }
+        guard isEnabled, model != .cloud, !model.isDownloaded, downloading == nil else { return }
         let process = Self.shell(
             "mkdir -p \"$(dirname \"$1\")\" && curl -fsSL -C - -o \"$1.part\" \"$2\" && mv \"$1.part\" \"$1\"",
             [model.path, model.url]
@@ -435,7 +445,16 @@ final class DictationManager {
         language = languageMode == "layout" ? Self.keyboardLanguage() : languageMode
         logger.notice("Dictation language: \(self.language, privacy: .public)")
         let started = Date() // the key press, for the timings in the log
-        if let problem = startServer() { return set(.idle, message: problem) }
+        cloudKey = nil
+        if model == .cloud {
+            guard let key = OpenAITranscriber.key() else {
+                return set(.idle, message: "No OpenAI API key: add it in Dictation → Model")
+            }
+            cloudKey = key
+            if showsPreview { startLive(key) }
+        } else if let problem = startServer() {
+            return set(.idle, message: problem)
+        }
         let bluetooth = AudioManager.defaultInputIsBluetooth()
         logger.notice("Dictation input is Bluetooth: \(bluetooth, privacy: .public)")
         // AVAudioEngine gives the first audio in about 0.2 s; ffmpeg took 0.3–0.9 s.
@@ -457,6 +476,7 @@ final class DictationManager {
                 guard self.recorder === engine else { return }
                 let start = self.pcm.count
                 self.pcm.append(data)
+                self.feedLive(data)
                 if start == 0 {
                     self.logger.notice("First audio at \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
                 }
@@ -574,16 +594,28 @@ final class DictationManager {
             logger.notice("Final text from the preview of \(ready.bytes) bytes")
             return finish(ready.text, ready.language, nil)
         }
-        let server = self.server
+        if let live {
+            guard liveStarted else { return finish("", language, nil) } // no speech, nothing was sent
+            return live.finish { text in
+                if let text {
+                    self.logger.notice("OpenAI live: \(audio.count) bytes in, \(text.count) characters out")
+                    return self.finish(Self.text(["text": text]), self.language, nil)
+                }
+                self.logger.error("OpenAI live failed, uploading the recording: \(live.problem ?? "", privacy: .public)")
+                self.live = nil
+                self.finish(audio)
+            }
+        }
+        let server = self.server, cloudKey = self.cloudKey
         DispatchQueue.global().async {
-            let (text, language, error) = self.transcribe(audio, server)
+            let (text, language, error) = cloudKey.map { self.transcribeInCloud(audio, $0) } ?? self.transcribe(audio, server)
             DispatchQueue.main.async { self.finish(text, language, error) }
         }
     }
 
     private func finish(_ text: String, _ language: String, _ error: String?) {
         stopServer()
-        if error == nil, !text.isEmpty { lastLanguage = language }
+        if error == nil, !text.isEmpty { lastLanguage = language == "auto" ? nil : language } // the live model names none
         if cancelled {
             cancelled = false
             return set(.idle)
@@ -628,9 +660,10 @@ final class DictationManager {
     }
 
     /// Transcribes the recording so far for `onPreview`, then starts over with the audio that came meanwhile.
-    /// A failed preview is skipped: only the final transcription reports problems.
+    /// A failed preview is skipped: only the final transcription reports problems. The cloud shows its
+    /// text through `live` instead: each preview here would be a paid upload of the same speech.
     private func nextPreview() {
-        guard showsPreview, phase == .recording, !stopping, preview == nil, let engine = recorder else { return }
+        guard showsPreview, cloudKey == nil, phase == .recording, !stopping, preview == nil, let engine = recorder else { return }
         func again(after delay: TimeInterval) {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 if self.recorder === engine { self.nextPreview() }
@@ -708,7 +741,10 @@ final class DictationManager {
         pkill.waitUntilExit()
     }
 
+    /// Ends whatever transcribed the recording: whisper-server or the live cloud session.
     private func stopServer() {
+        live?.cancel()
+        live = nil
         server?.terminate()
         server = nil
         try? FileManager.default.removeItem(atPath: Self.socket)
@@ -747,7 +783,37 @@ final class DictationManager {
         return (cleaned, spoken, nil)
     }
 
-    /// The clean text of a whisper-server answer.
+    private func startLive(_ key: String) {
+        liveStarted = false
+        live = OpenAILiveTranscriber(key: key, language: language, source: Self.pcmFormat) { [weak self] text in
+            guard let self, self.showsPreview, !self.cancelled, self.phase != .idle else { return }
+            self.onPreview?(text)
+        }
+    }
+
+    /// Streams new audio to the live session. Until the first speech nothing leaves this Mac; then the recording
+    /// goes from its start.
+    private func feedLive(_ data: Data) {
+        guard let live, !cancelled else { return }
+        if liveStarted { return live.append(data) }
+        guard !Self.covers(0, pcm) else { return }
+        liveStarted = true
+        live.append(pcm)
+    }
+
+    /// Sends the recording to OpenAI and waits for the text. Runs off the main thread.
+    private func transcribeInCloud(_ audio: Data, _ key: String) -> (text: String, language: String, error: String?) {
+        // No VAD here: a recording without speech would cost money and could come back as made-up words.
+        guard !Self.covers(0, audio) else { return ("", language, nil) }
+        let (json, error) = OpenAITranscriber.transcribe(Self.wav(audio), language: language, key: key)
+        guard let json else { return ("", language, error ?? "OpenAI gave no answer") }
+        let detected = (json["languages"] as? [[String: Any]])?.first?["code"] as? String
+        let text = Self.text(json)
+        logger.notice("OpenAI: \(audio.count) bytes in, \(text.count) characters out")
+        return (text, language == "auto" ? detected ?? language : language, nil)
+    }
+
+    /// The clean text of a whisper-server or OpenAI answer.
     private static func text(_ json: [String: Any]) -> String {
         (json["text"] as? String ?? "")
             .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)

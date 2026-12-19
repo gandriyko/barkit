@@ -1,6 +1,6 @@
 # Dictation
 
-Dictation runs everything on this Mac, offline. BarKit records the microphone itself (AVAudioEngine) and turns speech into text with whisper.cpp.
+By default Dictation runs everything on this Mac, offline. BarKit records the microphone itself (AVAudioEngine) and turns speech into text with whisper.cpp. Only the optional [Cloud model](#cloud-model-openai) sends recordings to OpenAI.
 
 ## Usage
 
@@ -14,7 +14,7 @@ Dictation runs everything on this Mac, offline. BarKit records the microphone it
 
 ## Setup
 
-Dictation needs three things:
+Dictation with a local model needs three things (the [Cloud model](#cloud-model-openai) needs none of them, only an API key):
 
 | What | Where BarKit looks | Size |
 |---|---|---|
@@ -82,6 +82,23 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 - With **From Keyboard Layout**, the layout at the first press of the dictation key sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian speech with an English layout also comes out as English text: Whisper translates it, with rougher wording. `large-v3-turbo` ignores Whisper's `-tr` translate flag. Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
 - **Ukrainian**, **English** or **Russian** fixes the language: no detection, so it is the fastest, and short phrases don't go to the wrong language. Speech in another language comes out garbled or translated: with Ukrainian, English speech gives "Чеки гид статус".
 - **Dictation → Model**: **Fast** (large-v3-turbo) takes about 0.8 s for a short phrase and 1.9 GB of memory while a recording is in work. **Accurate** (large-v3) writes technical terms better ("git status" instead of "дзецтейтіс"), takes 1.1–1.3 s (2.3 s for a 12 s phrase) and 3.5 GB. The memory is used only from the key press until the text is typed: `whisper-server` stops after each recording. A missing model downloads in the background (`curl -C -` resumes a broken download); dictation goes on with the model already there until it is done.
+
+## Cloud model (OpenAI)
+
+**Dictation → Model → Cloud** sends your recordings to OpenAI. It needs an internet connection and your own OpenAI API key, and OpenAI bills that key's account. **Dictation → Show Text While Speaking** picks how (prices of December 2026):
+
+| Show Text While Speaking | OpenAI model | What is sent | Price per minute of audio |
+|---|---|---|---|
+| On (default) | `gpt-live-transcribe` | The audio while you speak; the text shows in the panel | $0.017 |
+| Off | `gpt-transcribe` | The finished recording | $0.0045 |
+
+1. Create a key at https://platform.openai.com/api-keys. Don't use another person's key: OpenAI's terms forbid sharing keys.
+2. Choose **Dictation → Model → Cloud** and paste the key. **Model → OpenAI API Key…** replaces or removes it later.
+
+- The key is stored in the macOS login Keychain (`com.barkit.app.openai`), not in a file.
+- BarKit sends no audio until it hears sound. A recording cancelled after that was already sent in part when the panel is on.
+- When the live session fails, BarKit uploads the whole recording to `gpt-transcribe` after the stop. When that fails too, the problem shows in the menu and the recording is lost; BarKit doesn't fall back to a local model.
+- **Detect from Speech** gives OpenAI Ukrainian, English and Russian as hints. The other language modes give one. The live model doesn't name the language it heard, so **Language** shows no last language then.
 
 ## Troubleshooting
 

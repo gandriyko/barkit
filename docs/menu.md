@@ -25,8 +25,8 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | <img src="menu-icons/gearshape.png" width="18" alt=""> | &nbsp;&nbsp;Open … Settings | Shown only while Microphone or Accessibility is not allowed |
 | <img src="menu-icons/keyboard.png" width="18" alt=""> | &nbsp;&nbsp;Key | F5, Right Option or Option-Space |
 | <img src="menu-icons/character.bubble.png" width="18" alt=""> | &nbsp;&nbsp;Language | From Keyboard Layout, Detect from Speech, or always Ukrainian, English or Russian |
-| <img src="menu-icons/cpu.png" width="18" alt=""> | &nbsp;&nbsp;Model | Fast (large-v3-turbo) or Accurate (large-v3); BarKit downloads a missing one |
-| | &nbsp;&nbsp;Show Text While Speaking | Shows the recognized text in a panel at the bottom of the screen during a recording. On by default |
+| <img src="menu-icons/cpu.png" width="18" alt=""> | &nbsp;&nbsp;Model | Fast (large-v3-turbo) or Accurate (large-v3), which BarKit downloads when missing, or Cloud (OpenAI). **OpenAI API Key…** adds, replaces or removes the key |
+| | &nbsp;&nbsp;Show Text While Speaking | Shows the recognized text in a panel at the bottom of the screen during a recording. On by default; with Cloud it costs more |
 | <img src="menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout. See [Caps Lock layout switch](caps-lock.md) |
 | | &nbsp;&nbsp;Enabled | Turns the Caps Lock switch on or off |
 | <img src="menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |

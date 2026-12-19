@@ -28,6 +28,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         item.representedObject = model.rawValue
         return item
     }
+    private let openAIKeyItem = NSMenuItem(title: "OpenAI API Key…", action: #selector(editOpenAIKey), keyEquivalent: "")
     /// representedObject: DictationManager.languageMode. A nil mode is the separator.
     private let dictationLanguageItems = [
         ("From Keyboard Layout", "layout"), ("Detect from Speech", "auto"), ("", nil),
@@ -239,6 +240,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             item.target = self
             dictationModelItem.submenu?.addItem(item)
         }
+        dictationModelItem.submenu?.addItem(.separator())
+        openAIKeyItem.target = self
+        dictationModelItem.submenu?.addItem(openAIKeyItem)
         dictationMenu.addItem(dictationModelItem)
         dictationMenu.addItem(.separator())
         dictationPreviewItem.target = self
@@ -563,6 +567,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationItem.state = dictationManager.isEnabled ? .on : .off
         dictationEnabledItem.state = dictationItem.state
         dictationPreviewItem.state = dictationManager.showsPreview ? .on : .off
+        dictationPreviewItem.toolTip = dictationManager.model == .cloud ? "With the Cloud model this costs about $0.017 per minute instead of $0.0045" : nil
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
@@ -626,8 +631,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func selectDictationModel(_ sender: NSMenuItem) {
         guard let model = (sender.representedObject as? String).flatMap(DictationManager.Model.init) else { return }
+        // Without a key the choice stays as it was.
+        if model == .cloud, !OpenAITranscriber.hasKey, !OpenAITranscriber.askForKey() { return }
         dictationManager.model = model
         updateDictationItem()
+    }
+
+    @objc private func editOpenAIKey() {
+        _ = OpenAITranscriber.askForKey()
     }
 
     @objc private func selectDictationLanguage(_ sender: NSMenuItem) {
