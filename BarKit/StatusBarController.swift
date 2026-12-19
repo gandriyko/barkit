@@ -567,7 +567,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationItem.state = dictationManager.isEnabled ? .on : .off
         dictationEnabledItem.state = dictationItem.state
         dictationPreviewItem.state = dictationManager.showsPreview ? .on : .off
-        dictationPreviewItem.toolTip = dictationManager.model == .cloud ? "With the Cloud model this costs about $0.017 per minute instead of $0.0045" : nil
+        dictationPreviewItem.toolTip = dictationManager.model == .cloud ? "Works only with the local models" : nil
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")

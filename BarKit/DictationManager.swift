@@ -99,10 +99,6 @@ final class DictationManager {
     /// The OpenAI key while the recording in work goes to the cloud, nil for a local one. Set when it starts, so
     /// a change of the model during a recording counts from the next one.
     private var cloudKey: String?
-    /// The cloud session that gives the text while the user speaks, when the preview is on.
-    private var live: OpenAILiveTranscriber?
-    /// The live session got the start of the recording: some speech was heard.
-    private var liveStarted = false
     /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
     private var language = "uk"
     /// The language of the last transcribed recording, for the menu. In "auto", Whisper's detected one.
@@ -451,7 +447,6 @@ final class DictationManager {
                 return set(.idle, message: "No OpenAI API key: add it in Dictation → Model")
             }
             cloudKey = key
-            if showsPreview { startLive(key) }
         } else if let problem = startServer() {
             return set(.idle, message: problem)
         }
@@ -476,7 +471,6 @@ final class DictationManager {
                 guard self.recorder === engine else { return }
                 let start = self.pcm.count
                 self.pcm.append(data)
-                self.feedLive(data)
                 if start == 0 {
                     self.logger.notice("First audio at \(Date().timeIntervalSince(started), format: .fixed(precision: 2)) s")
                 }
@@ -594,18 +588,6 @@ final class DictationManager {
             logger.notice("Final text from the preview of \(ready.bytes) bytes")
             return finish(ready.text, ready.language, nil)
         }
-        if let live {
-            guard liveStarted else { return finish("", language, nil) } // no speech, nothing was sent
-            return live.finish { text in
-                if let text {
-                    self.logger.notice("OpenAI live: \(audio.count) bytes in, \(text.count) characters out")
-                    return self.finish(Self.text(["text": text]), self.language, nil)
-                }
-                self.logger.error("OpenAI live failed, uploading the recording: \(live.problem ?? "", privacy: .public)")
-                self.live = nil
-                self.finish(audio)
-            }
-        }
         let server = self.server, cloudKey = self.cloudKey
         DispatchQueue.global().async {
             let (text, language, error) = cloudKey.map { self.transcribeInCloud(audio, $0) } ?? self.transcribe(audio, server)
@@ -615,7 +597,7 @@ final class DictationManager {
 
     private func finish(_ text: String, _ language: String, _ error: String?) {
         stopServer()
-        if error == nil, !text.isEmpty { lastLanguage = language == "auto" ? nil : language } // the live model names none
+        if error == nil, !text.isEmpty { lastLanguage = language }
         if cancelled {
             cancelled = false
             return set(.idle)
@@ -660,8 +642,8 @@ final class DictationManager {
     }
 
     /// Transcribes the recording so far for `onPreview`, then starts over with the audio that came meanwhile.
-    /// A failed preview is skipped: only the final transcription reports problems. The cloud shows its
-    /// text through `live` instead: each preview here would be a paid upload of the same speech.
+    /// A failed preview is skipped: only the final transcription reports problems. The cloud has no
+    /// preview: each one would be a paid upload of the same speech.
     private func nextPreview() {
         guard showsPreview, cloudKey == nil, phase == .recording, !stopping, preview == nil, let engine = recorder else { return }
         func again(after delay: TimeInterval) {
@@ -741,10 +723,7 @@ final class DictationManager {
         pkill.waitUntilExit()
     }
 
-    /// Ends whatever transcribed the recording: whisper-server or the live cloud session.
     private func stopServer() {
-        live?.cancel()
-        live = nil
         server?.terminate()
         server = nil
         try? FileManager.default.removeItem(atPath: Self.socket)
@@ -781,24 +760,6 @@ final class DictationManager {
         let cleaned = Self.text(json)
         logger.notice("\(chunk.count) bytes in, \(cleaned.count) characters out")
         return (cleaned, spoken, nil)
-    }
-
-    private func startLive(_ key: String) {
-        liveStarted = false
-        live = OpenAILiveTranscriber(key: key, language: language, source: Self.pcmFormat) { [weak self] text in
-            guard let self, self.showsPreview, !self.cancelled, self.phase != .idle else { return }
-            self.onPreview?(text)
-        }
-    }
-
-    /// Streams new audio to the live session. Until the first speech nothing leaves this Mac; then the recording
-    /// goes from its start.
-    private func feedLive(_ data: Data) {
-        guard let live, !cancelled else { return }
-        if liveStarted { return live.append(data) }
-        guard !Self.covers(0, pcm) else { return }
-        liveStarted = true
-        live.append(pcm)
     }
 
     /// Sends the recording to OpenAI and waits for the text. Runs off the main thread.

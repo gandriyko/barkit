@@ -85,20 +85,15 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 
 ## Cloud model (OpenAI)
 
-**Dictation → Model → Cloud** sends your recordings to OpenAI. It needs an internet connection and your own OpenAI API key, and OpenAI bills that key's account. **Dictation → Show Text While Speaking** picks how (prices of December 2026):
-
-| Show Text While Speaking | OpenAI model | What is sent | Price per minute of audio |
-|---|---|---|---|
-| On (default) | `gpt-live-transcribe` | The audio while you speak; the text shows in the panel | $0.017 |
-| Off | `gpt-transcribe` | The finished recording | $0.0045 |
+**Dictation → Model → Cloud** sends each finished recording to OpenAI's `gpt-transcribe`. It needs an internet connection and your own OpenAI API key, and OpenAI bills that key's account ($0.0045 per minute of audio in December 2026).
 
 1. Create a key at https://platform.openai.com/api-keys. Don't use another person's key: OpenAI's terms forbid sharing keys.
 2. Choose **Dictation → Model → Cloud** and paste the key. **Model → OpenAI API Key…** replaces or removes it later.
 
 - The key is stored in the macOS login Keychain (`com.barkit.app.openai`), not in a file.
-- BarKit sends no audio until it hears sound. A recording cancelled after that was already sent in part when the panel is on.
-- When the live session fails, BarKit uploads the whole recording to `gpt-transcribe` after the stop. When that fails too, the problem shows in the menu and the recording is lost; BarKit doesn't fall back to a local model.
-- **Detect from Speech** gives OpenAI Ukrainian, English and Russian as hints. The other language modes give one. The live model doesn't name the language it heard, so **Language** shows no last language then.
+- The text panel doesn't show while you speak: every preview would be a paid upload.
+- BarKit doesn't send a recording without sound. When a request fails, the problem shows in the menu and the recording is lost; BarKit doesn't fall back to a local model.
+- **Detect from Speech** gives OpenAI Ukrainian, English and Russian as hints. The other language modes give one.
 
 ## Troubleshooting
 

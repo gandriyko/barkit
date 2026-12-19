@@ -89,7 +89,7 @@ enum OpenAITranscriber {
         let saved = hasKey
         let alert = NSAlert()
         alert.messageText = "OpenAI API Key"
-        alert.informativeText = "With the Cloud model, BarKit sends your recordings to OpenAI. OpenAI bills your account per minute of audio; Show Text While Speaking costs more. BarKit keeps the key in your macOS Keychain."
+        alert.informativeText = "With the Cloud model, BarKit sends your recordings to OpenAI. OpenAI bills your account per minute of audio. BarKit keeps the key in your macOS Keychain."
         let field = KeyField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         field.placeholderString = saved ? "Saved. Paste a new key to replace it" : "sk-…"
         alert.accessoryView = field
