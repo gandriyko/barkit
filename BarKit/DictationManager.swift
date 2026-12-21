@@ -851,6 +851,11 @@ final class DictationManager {
         // An event without a Unicode string types its virtual key 0: "a" ("ф" in a Ukrainian layout).
         guard !text.isEmpty else { return }
         let source = CGEventSource(stateID: .hidSystemState)
+        // Screen Sharing sends the remote Mac key codes, not the Unicode string: each event comes out as "a".
+        // It syncs the clipboard, so paste there.
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.ScreenSharing" {
+            return paste(text, source)
+        }
         // One event carries at most 20 UTF-16 units; whole characters keep surrogate pairs together.
         var chunks = [""]
         for character in text {
@@ -867,6 +872,48 @@ final class DictationManager {
                 event?.flags = []
                 event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
                 event?.post(tap: .cghidEventTap)
+            }
+        }
+    }
+
+    /// Pastes the text with Command-V and then puts the old clipboard back.
+    /// ponytail: fixed delays; Screen Sharing must send the clipboard before the key and paste before the
+    /// restore. Raise them if a slow link pastes the old clipboard.
+    private func paste(_ text: String, _ source: CGEventSource?) {
+        let board = NSPasteboard.general
+        let saved: [NSPasteboardItem] = board.pasteboardItems?.map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+            return copy
+        } ?? []
+        board.clearContents()
+        board.setString(text, forType: .string)
+        let ours = board.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            // Screen Sharing ignores the flags of a key event and sends only the modifier keys it saw go
+            // down, so press Command itself around V. The pauses let it send each key in turn.
+            // The flags of a real left Command key, device bit NX_DEVICELCMDKEYMASK included: with
+            // .maskCommand alone the remote Mac typed a capital V.
+            let command = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | CGEventFlags.maskNonCoalesced.rawValue | 0x08)
+            let keys: [(CGKeyCode, Bool, CGEventFlags)] = [
+                (CGKeyCode(kVK_Command), true, command),
+                (CGKeyCode(kVK_ANSI_V), true, command),
+                (CGKeyCode(kVK_ANSI_V), false, command),
+                (CGKeyCode(kVK_Command), false, .maskNonCoalesced),
+            ]
+            for (key, keyDown, flags) in keys {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: keyDown)
+                // A modifier key goes as flagsChanged, like a real one; as keyDown Screen Sharing drops it.
+                if key == CGKeyCode(kVK_Command) { event?.type = .flagsChanged }
+                event?.flags = flags
+                event?.post(tap: .cghidEventTap)
+                Thread.sleep(forTimeInterval: 0.03)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                // The user copied something meanwhile: keep it.
+                guard board.changeCount == ours else { return }
+                board.clearContents()
+                if !saved.isEmpty { board.writeObjects(saved) }
             }
         }
     }
