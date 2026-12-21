@@ -13,6 +13,7 @@ final class Settings {
         static let dictationLanguage = "dictationLanguage"
         static let dictationModel = "dictationModel"
         static let dictationPreview = "dictationPreview"
+        static let dictationOffWhenShared = "dictationOffWhenShared"
         static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
     }
 
@@ -76,6 +77,12 @@ final class Settings {
     var dictationPreview: Bool {
         get { defaults.bool(forKey: Key.dictationPreview) }
         set { defaults.set(newValue, forKey: Key.dictationPreview) }
+    }
+
+    /// On by default.
+    var dictationOffWhenShared: Bool {
+        get { defaults.object(forKey: Key.dictationOffWhenShared) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.dictationOffWhenShared) }
     }
 
     var capsLockSwitchesLayout: Bool {

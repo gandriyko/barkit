@@ -176,6 +176,12 @@ final class DictationManager {
         }
     }
 
+    /// The key does nothing while another Mac watches this one through Screen Sharing.
+    var offWhenShared: Bool {
+        get { settings.dictationOffWhenShared }
+        set { settings.dictationOffWhenShared = newValue }
+    }
+
     /// Shows the text while the user speaks. A change works at once, also during a recording.
     var showsPreview: Bool {
         get { settings.dictationPreview }
@@ -349,7 +355,7 @@ final class DictationManager {
         case .idle:
             // The Mac we share the screen with runs its own BarKit: its key reaches us too, and its own
             // dictation types the text through Screen Sharing.
-            guard !Self.screenIsShared() else {
+            guard !offWhenShared || !Self.screenIsShared() else {
                 logger.info("Screen Sharing session: the dictation key is left to the remote Mac")
                 return
             }

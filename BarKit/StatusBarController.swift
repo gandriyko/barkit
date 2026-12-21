@@ -15,6 +15,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let dictationItem = NSMenuItem(title: "Dictation", action: nil, keyEquivalent: "")
     private let dictationEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleDictation), keyEquivalent: "")
     private let dictationPreviewItem = NSMenuItem(title: "Show Text While Speaking", action: #selector(toggleDictationPreview), keyEquivalent: "")
+    private let dictationSharedItem = NSMenuItem(title: "Off During macOS Screen Sharing", action: #selector(toggleDictationShared), keyEquivalent: "")
     private let dictationKeyItem = NSMenuItem(title: "Key", action: nil, keyEquivalent: "")
     private let dictationKeyItems = DictationManager.Key.allCases.map { key in
         let item = NSMenuItem(title: key.title, action: #selector(selectDictationKey), keyEquivalent: "")
@@ -247,6 +248,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationMenu.addItem(.separator())
         dictationPreviewItem.target = self
         dictationMenu.addItem(dictationPreviewItem)
+        dictationSharedItem.target = self
+        dictationSharedItem.toolTip = "While another Mac watches this one through macOS Screen Sharing, its own BarKit dictates. Other remote apps don't count"
+        dictationMenu.addItem(dictationSharedItem)
         updateDictationItem()
 
         let layoutMenu = NSMenu(title: "Switch Layout with Caps Lock")
@@ -568,6 +572,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationEnabledItem.state = dictationItem.state
         dictationPreviewItem.state = dictationManager.showsPreview ? .on : .off
         dictationPreviewItem.toolTip = dictationManager.model == .cloud ? "Works only with the local models" : nil
+        dictationSharedItem.state = dictationManager.offWhenShared ? .on : .off
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
@@ -654,6 +659,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleDictationPreview() {
         dictationManager.showsPreview.toggle()
+        updateDictationItem()
+    }
+
+    @objc private func toggleDictationShared() {
+        dictationManager.offWhenShared.toggle()
         updateDictationItem()
     }
 
