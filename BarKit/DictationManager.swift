@@ -890,8 +890,10 @@ final class DictationManager {
     /// Screen Sharing tells the remote Mac about a new clipboard only when its window becomes active ("send
     /// promises" in its log), not when the clipboard changes. So BarKit takes the focus for a moment and gives
     /// it back; without that the remote Mac pastes its own clipboard.
-    /// ponytail: fixed delays; Screen Sharing must send the clipboard before the key and paste before the
-    /// restore. Raise them if a slow link pastes the old clipboard.
+    /// The running BarKit can't take the focus after a hot key: NSApp.activate and Accessibility's
+    /// AXFrontmost both left it inactive. A fresh copy (`BarKit --refocus <pid>`, see main.swift) can.
+    /// ponytail: fixed 0.3 s for the remote Mac to take the new clipboard (it takes ~10 ms on a LAN) and 2 s
+    /// before the restore. Raise them if a slow link pastes the old clipboard.
     private func paste(_ text: String, _ source: CGEventSource?, _ app: NSRunningApplication) {
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = board.pasteboardItems?.map { item in
@@ -902,34 +904,53 @@ final class DictationManager {
         board.clearContents()
         board.setString(text, forType: .string)
         let ours = board.changeCount
-        NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { app.activate() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            // Screen Sharing ignores the flags of a key event and sends only the modifier keys it saw go
-            // down, so press Command itself around V. The pauses let it send each key in turn.
-            // The flags of a real left Command key, device bit NX_DEVICELCMDKEYMASK included: with
-            // .maskCommand alone the remote Mac typed a capital V.
-            let command = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | CGEventFlags.maskNonCoalesced.rawValue | 0x08)
-            let keys: [(CGKeyCode, Bool, CGEventFlags)] = [
-                (CGKeyCode(kVK_Command), true, command),
-                (CGKeyCode(kVK_ANSI_V), true, command),
-                (CGKeyCode(kVK_ANSI_V), false, command),
-                (CGKeyCode(kVK_Command), false, .maskNonCoalesced),
-            ]
-            for (key, keyDown, flags) in keys {
-                let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: keyDown)
-                // A modifier key goes as flagsChanged, like a real one; as keyDown Screen Sharing drops it.
-                if key == CGKeyCode(kVK_Command) { event?.type = .flagsChanged }
-                event?.flags = flags
-                event?.post(tap: .cghidEventTap)
-                Thread.sleep(forTimeInterval: 0.03)
+        let refocus = Process()
+        refocus.executableURL = Bundle.main.executableURL
+        refocus.arguments = ["--refocus", String(app.processIdentifier)]
+        refocus.terminationHandler = { [weak self] process in
+            DispatchQueue.main.async {
+                // Command-V would go to another app; the text stays on the clipboard to paste by hand.
+                guard process.terminationStatus == 0 else {
+                    self?.logger.error("Screen Sharing didn't get the focus back; the text is on the clipboard")
+                    return
+                }
+                self?.logger.info("Screen Sharing paste: focus back, pressing Command-V")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Self.pressCommandV(source, then: board, ours, saved) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                // The user copied something meanwhile: keep it.
-                guard board.changeCount == ours else { return }
-                board.clearContents()
-                if !saved.isEmpty { board.writeObjects(saved) }
-            }
+        }
+        do {
+            try refocus.run()
+        } catch {
+            logger.error("Cannot start BarKit --refocus: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Presses Command-V, then puts the saved clipboard back.
+    private static func pressCommandV(_ source: CGEventSource?, then board: NSPasteboard, _ ours: Int, _ saved: [NSPasteboardItem]) {
+        // Screen Sharing ignores the flags of a key event and sends only the modifier keys it saw go
+        // down, so press Command itself around V. The pauses let it send each key in turn.
+        // The flags of a real left Command key, device bit NX_DEVICELCMDKEYMASK included: with
+        // .maskCommand alone the remote Mac typed a capital V.
+        let command = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | CGEventFlags.maskNonCoalesced.rawValue | 0x08)
+        let keys: [(CGKeyCode, Bool, CGEventFlags)] = [
+            (CGKeyCode(kVK_Command), true, command),
+            (CGKeyCode(kVK_ANSI_V), true, command),
+            (CGKeyCode(kVK_ANSI_V), false, command),
+            (CGKeyCode(kVK_Command), false, .maskNonCoalesced),
+        ]
+        for (key, keyDown, flags) in keys {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: keyDown)
+            // A modifier key goes as flagsChanged, like a real one; as keyDown Screen Sharing drops it.
+            if key == CGKeyCode(kVK_Command) { event?.type = .flagsChanged }
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.03)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            // The user copied something meanwhile: keep it.
+            guard board.changeCount == ours else { return }
+            board.clearContents()
+            if !saved.isEmpty { board.writeObjects(saved) }
         }
     }
 
