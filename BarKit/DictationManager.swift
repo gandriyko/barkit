@@ -900,29 +900,17 @@ final class DictationManager {
         return process
     }
 
-    /// True while another Mac watches this one: screensharingd runs and our VNC port 5900 has an
-    /// established connection. Port 5900 in LISTEN only means Screen Sharing is on. lsof can't see the
-    /// socket without sudo (root owns it); netstat can. A connection outward has 5900 only in the foreign
-    /// column, so it doesn't count.
-    /// ponytail: runs pgrep (and netstat when the daemon runs), about 10 ms, on each press from idle.
+    /// True while another Mac watches this one: launchd starts screensharingd for a session and it quits
+    /// when the session ends. netstat can't tell: run from the app it prints no sockets at all.
+    /// ponytail: runs pgrep, a few ms, on each press from idle.
     private static func screenIsShared() -> Bool {
-        guard run("/usr/bin/pgrep", ["-x", "screensharingd"]).status == 0 else { return false }
-        return run("/usr/sbin/netstat", ["-an", "-p", "tcp"]).output.split(separator: "\n").contains { line in
-            let columns = line.split(separator: " ")
-            return columns.count >= 6 && columns[3].hasSuffix(".5900") && columns[5] == "ESTABLISHED"
-        }
-    }
-
-    private static func run(_ path: String, _ arguments: [String]) -> (status: Int32, output: String) {
         let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = arguments
-        process.standardOutput = pipe
-        guard (try? process.run()) != nil else { return (-1, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        process.arguments = ["-x", "screensharingd"]
+        process.standardOutput = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return false }
         process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        return process.terminationStatus == 0
     }
 
     private static func tail(_ text: String) -> String {
