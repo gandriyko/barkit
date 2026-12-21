@@ -859,8 +859,8 @@ final class DictationManager {
         let source = CGEventSource(stateID: .hidSystemState)
         // Screen Sharing sends the remote Mac key codes, not the Unicode string: each event comes out as "a".
         // It syncs the clipboard, so paste there.
-        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.ScreenSharing" {
-            return paste(text, source)
+        if let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.ScreenSharing" {
+            return paste(text, source, app)
         }
         // One event carries at most 20 UTF-16 units; whole characters keep surrogate pairs together.
         var chunks = [""]
@@ -883,9 +883,12 @@ final class DictationManager {
     }
 
     /// Pastes the text with Command-V and then puts the old clipboard back.
+    /// Screen Sharing tells the remote Mac about a new clipboard only when its window becomes active ("send
+    /// promises" in its log), not when the clipboard changes. So BarKit takes the focus for a moment and gives
+    /// it back; without that the remote Mac pastes its own clipboard.
     /// ponytail: fixed delays; Screen Sharing must send the clipboard before the key and paste before the
     /// restore. Raise them if a slow link pastes the old clipboard.
-    private func paste(_ text: String, _ source: CGEventSource?) {
+    private func paste(_ text: String, _ source: CGEventSource?, _ app: NSRunningApplication) {
         let board = NSPasteboard.general
         let saved: [NSPasteboardItem] = board.pasteboardItems?.map { item in
             let copy = NSPasteboardItem()
@@ -895,7 +898,9 @@ final class DictationManager {
         board.clearContents()
         board.setString(text, forType: .string)
         let ours = board.changeCount
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { app.activate() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             // Screen Sharing ignores the flags of a key event and sends only the modifier keys it saw go
             // down, so press Command itself around V. The pauses let it send each key in turn.
             // The flags of a real left Command key, device bit NX_DEVICELCMDKEYMASK included: with
