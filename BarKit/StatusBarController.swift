@@ -351,9 +351,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             action: #selector(changeMicrophoneVolume(_:))
         )
         slider.deviceID = device.id
-        slider.isContinuous = true
-        slider.frame = NSRect(x: 38, y: 1, width: 218, height: 28)
-        view.addSubview(slider)
+        slider.place(in: view)
 
         let item = NSMenuItem()
         item.view = view
@@ -390,9 +388,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             action: #selector(changeOutputVolume(_:))
         )
         slider.deviceID = device.id
-        slider.isContinuous = true
-        slider.frame = NSRect(x: 38, y: 1, width: 218, height: 28)
-        view.addSubview(slider)
+        slider.place(in: view)
 
         let item = NSMenuItem()
         item.view = view
@@ -425,9 +421,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         let slider = BrightnessSlider(value: brightness, minValue: 0, maxValue: 1, target: self, action: #selector(changeBrightness(_:)))
         slider.displayID = display.id
-        slider.isContinuous = true
-        slider.frame = NSRect(x: 38, y: 1, width: 218, height: 28)
-        view.addSubview(slider)
+        slider.place(in: view)
         return view
     }
 
@@ -686,14 +680,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     @objc private func changeBrightness(_ sender: BrightnessSlider) {
+        sender.updatePercent()
         displayManager.setBrightness(sender.doubleValue, for: sender.displayID)
     }
 
     @objc private func changeMicrophoneVolume(_ sender: MicrophoneVolumeSlider) {
+        sender.updatePercent()
         audioManager.setInputVolume(sender.doubleValue, for: sender.deviceID)
     }
 
     @objc private func changeOutputVolume(_ sender: OutputVolumeSlider) {
+        sender.updatePercent()
         audioManager.setOutputVolume(sender.doubleValue, for: sender.deviceID)
     }
 
@@ -729,14 +726,35 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 }
 
-private final class BrightnessSlider: NSSlider {
+/// A 0…1 slider with a percent label to its right that follows the knob while it is dragged.
+private class PercentSlider: NSSlider {
+    private let percentLabel = NSTextField(labelWithString: "")
+
+    func place(in view: NSView) {
+        isContinuous = true
+        frame = NSRect(x: 38, y: 1, width: 180, height: 28)
+        percentLabel.frame = NSRect(x: 220, y: 7, width: 36, height: 16)
+        percentLabel.alignment = .right
+        percentLabel.textColor = .secondaryLabelColor
+        percentLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        view.addSubview(self)
+        view.addSubview(percentLabel)
+        updatePercent()
+    }
+
+    func updatePercent() {
+        percentLabel.stringValue = "\(Int((doubleValue * 100).rounded()))%"
+    }
+}
+
+private final class BrightnessSlider: PercentSlider {
     var displayID: CGDirectDisplayID = 0
 }
 
-private final class MicrophoneVolumeSlider: NSSlider {
+private final class MicrophoneVolumeSlider: PercentSlider {
     var deviceID: AudioDeviceID = kAudioObjectUnknown
 }
 
-private final class OutputVolumeSlider: NSSlider {
+private final class OutputVolumeSlider: PercentSlider {
     var deviceID: AudioDeviceID = kAudioObjectUnknown
 }

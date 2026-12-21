@@ -11,7 +11,7 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | <img src="menu-icons/pin.png" width="18" alt=""> | **Pin Microphone** | Keeps the chosen microphone as the system default |
 | | &nbsp;&nbsp;Enabled | Turns Pin Microphone on or off |
 | <img src="menu-icons/mic.png" width="18" alt=""> | &nbsp;&nbsp;*microphones* | Choosing one makes it the default and turns on Pin Microphone |
-| <img src="menu-icons/slider.horizontal.3.png" width="18" alt=""> | **Volume & Brightness** | All sliders in one submenu |
+| <img src="menu-icons/slider.horizontal.3.png" width="18" alt=""> | **Volume & Brightness** | All sliders in one submenu, each with its value in percent |
 | <img src="menu-icons/mic.fill.png" width="18" alt=""> | &nbsp;&nbsp;*microphone* | Input level of the current microphone |
 | <img src="menu-icons/speaker.wave.2.fill.png" width="18" alt=""> | &nbsp;&nbsp;*output device* | Volume of the current output device |
 | <img src="menu-icons/sun.max.fill.png" width="18" alt=""> | &nbsp;&nbsp;*displays* | Brightness of each display |
