@@ -27,6 +27,7 @@ for required_file in \
     "$source_dir/OpenAITranscriber.swift" \
     "$source_dir/Settings.swift" \
     "$source_dir/StatusBarController.swift" \
+    "$source_dir/Vocabulary.swift" \
     "$source_dir/Info.plist" \
     "$source_dir/BarKit.icns"; do
     if [[ ! -f "$required_file" ]]; then
@@ -56,6 +57,7 @@ sources=(
     "$source_dir/OpenAITranscriber.swift"
     "$source_dir/Settings.swift"
     "$source_dir/StatusBarController.swift"
+    "$source_dir/Vocabulary.swift"
 )
 
 compile_architecture() {

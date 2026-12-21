@@ -6,7 +6,7 @@ let names = [
     "pin", "mic", "exclamationmark.triangle",
     "slider.horizontal.3", "mic.fill", "speaker.wave.2.fill", "sun.max.fill",
     "cup.and.saucer", "timer", "display", "powerplug",
-    "waveform.and.mic", "gearshape", "keyboard", "character.bubble", "cpu",
+    "waveform.and.mic", "gearshape", "keyboard", "character.bubble", "cpu", "book",
     "globe",
     "power", "rectangle.portrait.and.arrow.right",
 ]

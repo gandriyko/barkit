@@ -80,9 +80,27 @@ To check the certificate from a terminal: `security find-identity -p codesigning
 ## Language and model
 
 - By default (**Dictation → Language → Detect from Speech**) Whisper detects the language from the speech (`-l auto`), whatever the keyboard layout, in one pass. It always goes with the Ukrainian prompt: Whisper often hears Ukrainian as Russian, and the prompt keeps the text Ukrainian, while English and Russian speech stay English and Russian. Short phrases often come out in the wrong language: about half of the live "Привіт, як справи" tries were heard as Russian ("Прави так справжі"). **Language** shows the language Whisper detected last. `whisper-server` runs with `-nlp`: the probabilities of all languages cost 0.7 s per recording.
-- With **From Keyboard Layout**, the layout at the first press of the dictation key sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian speech with an English layout also comes out as English text: Whisper translates it, with rougher wording. `large-v3-turbo` ignores Whisper's `-tr` translate flag. Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/DictationManager.swift`.
+- With **From Keyboard Layout**, the layout at the first press of the dictation key sets the language: a Ukrainian layout gives Ukrainian (`-l uk`), a Russian layout gives Russian (`-l ru`), any other layout gives English (`-l en`). Ukrainian speech with an English layout also comes out as English text: Whisper translates it, with rougher wording. `large-v3-turbo` ignores Whisper's `-tr` translate flag. Ukrainian and Russian use a prompt that keeps English technical terms; English goes without it. The prompt is a constant in `BarKit/Vocabulary.swift`; [Dictation config](#dictation-config) extends it.
 - **Ukrainian**, **English** or **Russian** fixes the language: no detection, so it is the fastest, and short phrases don't go to the wrong language. Speech in another language comes out garbled or translated: with Ukrainian, English speech gives "Чеки гид статус".
 - **Dictation → Model**: **Fast** (large-v3-turbo) takes about 0.8 s for a short phrase and 1.9 GB of memory while a recording is in work. **Accurate** (large-v3) writes technical terms better ("git status" instead of "дзецтейтіс"), takes 1.1–1.3 s (2.3 s for a 12 s phrase) and 3.5 GB. The memory is used only from the key press until the text is typed: `whisper-server` stops after each recording. A missing model downloads in the background (`curl -C -` resumes a broken download); dictation goes on with the model already there until it is done.
+
+## Dictation config
+
+**Dictation → Edit Config…** opens `~/Library/Application Support/BarKit/dictation.conf` in your default text editor (`open -t`). BarKit creates it the first time, with a description of every line type and the limit in comments. BarKit reads the file at the start of each recording, so a change works from the next recording without a restart.
+
+```
+# A term on its own line: the model spells it as written
+Kubernetes
+
+# A replacement: what the model hears => what BarKit types
+дзецтейтіс => git status
+```
+
+- **Terms** go to the model in every language: at the end of the Whisper prompt, and to the Cloud model as `keywords[]` after the built-in terms. A term helps the model but doesn't force it.
+- **Limit:** terms together take at most 300 characters. What doesn't fit is left out, with a warning in the log. Whisper keeps the last 224 tokens of a prompt and drops its start, the built-in sentences, which take about half.
+- **Replacements** change the recognized text before BarKit types it, in the preview panel too: whole words only, the left side ignores case. An empty right side removes the word.
+- No rules such as "write numbers as digits": Whisper takes its prompt as the text spoken before the recording, not as instructions, and ignores them. In a test with a synthetic voice, such rules changed nothing, while sentences in the wanted style did.
+- To check the parser after a change: `cat BarKit/Vocabulary.swift Scripts/check-vocabulary.swift | swift -`
 
 ## Cloud model (OpenAI)
 

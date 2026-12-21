@@ -12,11 +12,12 @@ enum OpenAITranscriber {
 
     /// The language hints. In "auto" they are the languages of the Language menu.
     static func languages(_ language: String) -> [String] { language == "auto" ? ["uk", "en", "ru"] : [language] }
-    static func keywords(_ language: String) -> [String] { language == "en" ? [] : terms }
+    /// The built-in terms, then the user's vocabulary terms, which go in every language.
+    static func keywords(_ language: String, _ userTerms: [String] = []) -> [String] { (language == "en" ? [] : terms) + userTerms }
 
     /// Sends a WAV and waits for the JSON answer, or a problem. Runs off the main thread.
     static func transcribe(
-        _ wav: Data, language: String, key: String, endpoint: URL = endpoint
+        _ wav: Data, language: String, terms userTerms: [String] = [], key: String, endpoint: URL = endpoint
     ) -> (json: [String: Any]?, error: String?) {
         let boundary = "barkit-" + UUID().uuidString
         var body = Data()
@@ -26,7 +27,7 @@ enum OpenAITranscriber {
         field("model", model)
         field("response_format", "json")
         for code in languages(language) { field("languages[]", code) }
-        for word in keywords(language) { field("keywords[]", word) }
+        for word in keywords(language, userTerms) { field("keywords[]", word) }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"dictation.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8))
         body.append(wav)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))

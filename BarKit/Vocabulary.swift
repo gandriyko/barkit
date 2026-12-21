@@ -1,0 +1,101 @@
+import AppKit
+
+/// The user's dictation config from a text file: terms that go into Whisper's prompt after the built-in
+/// sentences, and replacements BarKit makes in the recognized text. BarKit reads the file at the start of
+/// each recording.
+struct Vocabulary {
+    /// Words and phrases such as "Kubernetes" or "DOKKA".
+    var terms: [String] = []
+    /// "heard => written": BarKit replaces the heard words with the written ones.
+    var replacements: [(heard: String, written: String)] = []
+
+    static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BarKit/dictation.conf")
+
+    /// The most characters of terms in the prompt.
+    // ponytail: a character cap, not tokens. Whisper keeps the last 224 tokens of a prompt and drops its start,
+    // the built-in sentences; they take about half. Count tokens if long lists still push them out.
+    static let promptLimit = 300
+
+    /// Copy of VOICE_PROMPT in herdr-app lib/voice.js: Ukrainian with English terms and spoken numbers.
+    static let builtInUk = "Знайди задачу ді ей тринадцять сорок вісім і пі ар у GitHub. Зроби commit, push і відкрий pull request. Перевір git status, worktree, Herdr, Claude і Codex. Двадцять тисяч чотириста дев'яносто три, п'ять чотири три вісім дев'ять."
+    /// The same sentences in Russian.
+    static let builtInRu = "Найди задачу ди эй тринадцать сорок восемь и пи ар в GitHub. Сделай commit, push и открой pull request. Проверь git status, worktree, Herdr, Claude и Codex. Двадцать тысяч четыреста девяносто три, пять четыре три восемь девять."
+
+    static let template = """
+    # BarKit dictation config. BarKit reads this file at the start of each recording:
+    # a change works from the next recording, no restart. Lines that start with # are comments.
+    #
+    # TERM: a word or phrase on its own line. The model spells it as written, case included.
+    #   Kubernetes
+    #
+    # REPLACEMENT: what the model hears => what BarKit types. Whole words; the left side ignores
+    # case, the right side goes in as written. An empty right side removes the word.
+    #   дзецтейтіс => git status
+    #
+    # LIMIT: terms together take at most \(promptLimit) characters. BarKit takes them in file order
+    # and leaves out what doesn't fit.
+
+    """
+
+    /// The config in the file, or an empty one when there is no file.
+    static func load(from url: URL = url) -> Vocabulary {
+        (try? String(contentsOf: url, encoding: .utf8)).map(Vocabulary.init(parsing:)) ?? Vocabulary()
+    }
+
+    init() {}
+
+    init(parsing text: String) {
+        for raw in text.components(separatedBy: .newlines) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty || line.hasPrefix("#") { continue }
+            if let arrow = line.range(of: "=>") {
+                let heard = line[..<arrow.lowerBound].trimmingCharacters(in: .whitespaces)
+                let written = line[arrow.upperBound...].trimmingCharacters(in: .whitespaces)
+                if !heard.isEmpty { replacements.append((heard, written)) }
+            } else {
+                terms.append(line)
+            }
+        }
+    }
+
+    /// Whisper's prompt: the built-in sentences of the language (none for English), then the terms that fit
+    /// in `limit` characters, and how many were left out.
+    func prompt(_ language: String, limit: Int = promptLimit) -> (text: String, dropped: Int) {
+        var kept: [String] = [], used = 0
+        for term in terms where used + term.count + 2 <= limit {
+            kept.append(term)
+            used += term.count + 2
+        }
+        let builtIn = ["uk": Self.builtInUk, "ru": Self.builtInRu][language] ?? ""
+        let list = kept.isEmpty ? "" : kept.joined(separator: ", ") + "."
+        return ([builtIn, list].filter { !$0.isEmpty }.joined(separator: " "), terms.count - kept.count)
+    }
+
+    /// The text with every replacement made: whole words only, case ignored.
+    func apply(to text: String) -> String {
+        replacements.reduce(text) { text, rule in
+            let pattern = "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: rule.heard) + "(?![\\p{L}\\p{N}])"
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return text }
+            return regex.stringByReplacingMatches(
+                in: text, range: NSRange(text.startIndex..., in: text),
+                withTemplate: NSRegularExpression.escapedTemplate(for: rule.written)
+            )
+        }
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Opens the file in the default text editor; creates it from the template first when it is missing.
+    static func openInEditor() {
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? template.write(to: url, atomically: true, encoding: .utf8)
+        }
+        // `open -t`: a .conf file has no app of its own.
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-t", url.path]
+        try? open.run()
+    }
+}

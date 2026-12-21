@@ -30,6 +30,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return item
     }
     private let openAIKeyItem = NSMenuItem(title: "OpenAI API Key…", action: #selector(editOpenAIKey), keyEquivalent: "")
+    private let vocabularyItem = NSMenuItem(title: "Edit Config…", action: #selector(editVocabulary), keyEquivalent: "")
     /// representedObject: DictationManager.languageMode. A nil mode is the separator.
     private let dictationLanguageItems = [
         ("From Keyboard Layout", "layout"), ("Detect from Speech", "auto"), ("", nil),
@@ -245,6 +246,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         openAIKeyItem.target = self
         dictationModelItem.submenu?.addItem(openAIKeyItem)
         dictationMenu.addItem(dictationModelItem)
+        vocabularyItem.target = self
+        vocabularyItem.image = Self.symbol("book", "Dictation config")
+        vocabularyItem.toolTip = "dictation.conf: terms and replacements. Read at the start of each recording"
+        dictationMenu.addItem(vocabularyItem)
         dictationMenu.addItem(.separator())
         dictationPreviewItem.target = self
         dictationMenu.addItem(dictationPreviewItem)
@@ -649,6 +654,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func toggleDictation() {
         dictationManager.isEnabled.toggle()
         updateDictationItem()
+    }
+
+    @objc private func editVocabulary() {
+        Vocabulary.openInEditor()
     }
 
     @objc private func toggleDictationPreview() {

@@ -70,10 +70,6 @@ final class DictationManager {
     private static let socket = NSTemporaryDirectory() + "barkit-whisper.sock"
     /// Apps started from Finder have a short PATH: add Homebrew's folders.
     private static let shellPath = "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; "
-    /// Copy of VOICE_PROMPT in herdr-app lib/voice.js: Ukrainian with English terms and spoken numbers.
-    private static let promptUk = "Знайди задачу ді ей тринадцять сорок вісім і пі ар у GitHub. Зроби commit, push і відкрий pull request. Перевір git status, worktree, Herdr, Claude і Codex. Двадцять тисяч чотириста дев'яносто три, п'ять чотири три вісім дев'ять."
-    /// The same sentences in Russian.
-    private static let promptRu = "Найди задачу ди эй тринадцать сорок восемь и пи ар в GitHub. Сделай commit, push и открой pull request. Проверь git status, worktree, Herdr, Claude и Codex. Двадцать тысяч четыреста девяносто три, пять четыре три восемь девять."
 
     private let settings: Settings
     private let logger = Logger(subsystem: "com.barkit.app", category: "Dictation")
@@ -101,6 +97,8 @@ final class DictationManager {
     private var cloudKey: String?
     /// "uk", "ru" or "en", taken from the keyboard layout when the recording starts, or "auto".
     private var language = "uk"
+    /// The user's terms and replacements, read at the start of each recording.
+    private var vocabulary = Vocabulary()
     /// The language of the last transcribed recording, for the menu. In "auto", Whisper's detected one.
     private(set) var lastLanguage: String?
     /// Set when dictation is turned off during a recording or a transcription: the text is thrown away.
@@ -452,6 +450,11 @@ final class DictationManager {
     private func record() {
         language = languageMode == "layout" ? Self.keyboardLanguage() : languageMode
         logger.notice("Dictation language: \(self.language, privacy: .public)")
+        vocabulary = Vocabulary.load()
+        let dropped = vocabulary.prompt("uk").dropped
+        if dropped > 0 {
+            logger.warning("dictation.conf: \(dropped) terms over \(Vocabulary.promptLimit) characters left out")
+        }
         let started = Date() // the key press, for the timings in the log
         cloudKey = nil
         if model == .cloud {
@@ -671,7 +674,7 @@ final class DictationManager {
         let cut = pcm.count > Self.previewSeconds * 32000
         let wav = NSTemporaryDirectory() + "barkit-preview-\(UUID().uuidString).wav"
         // Whisper sometimes repeats itself on a phrase cut in the middle, for up to 7 s: give up after 4 s.
-        let process = Self.curl(wav, language: language, prompt: Self.prompt(language == "auto" ? "uk" : language), maxSeconds: 4)
+        let process = Self.curl(wav, language: language, prompt: prompt(language == "auto" ? "uk" : language), maxSeconds: 4)
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -691,7 +694,7 @@ final class DictationManager {
             DispatchQueue.main.async {
                 guard self.preview === process else { return } // stopped meanwhile
                 self.preview = nil
-                let text = json.map(Self.text) ?? ""
+                let text = json.map(self.text) ?? ""
                 if !text.isEmpty {
                     self.ready = (text, language == "auto" ? json?["language"] as? String ?? language : language, bytes, cut)
                     if self.showsPreview { self.onPreview?(cut ? "…" + text : text) }
@@ -763,13 +766,13 @@ final class DictationManager {
         // Whisper pads every recording to a 30 s window. A 15 s window (audio_ctx 768) took 0.75 s instead of
         // 1.5 s but garbled short Ukrainian phrases in live use ("Праві текспра" for "Привіт, як справи"), so
         // the whole window stays.
-        let first = inference(wav, language: language, prompt: Self.prompt(language == "auto" ? "uk" : language))
+        let first = inference(wav, language: language, prompt: prompt(language == "auto" ? "uk" : language))
         guard let json = first.json else { return ("", language, first.error) }
         // The server runs with -nlp: the probabilities of all languages cost 0.7 s. `language` still names the
         // detected one, as a word: "ukrainian".
         let spoken = language == "auto" ? json["language"] as? String ?? language : language
         logger.notice("Language \(spoken, privacy: .public)")
-        let cleaned = Self.text(json)
+        let cleaned = text(json)
         logger.notice("\(chunk.count) bytes in, \(cleaned.count) characters out")
         return (cleaned, spoken, nil)
     }
@@ -778,22 +781,23 @@ final class DictationManager {
     private func transcribeInCloud(_ audio: Data, _ key: String) -> (text: String, language: String, error: String?) {
         // No VAD here: a recording without speech would cost money and could come back as made-up words.
         guard !Self.covers(0, audio) else { return ("", language, nil) }
-        let (json, error) = OpenAITranscriber.transcribe(Self.wav(audio), language: language, key: key)
+        let (json, error) = OpenAITranscriber.transcribe(Self.wav(audio), language: language, terms: vocabulary.terms, key: key)
         guard let json else { return ("", language, error ?? "OpenAI gave no answer") }
         let detected = (json["languages"] as? [[String: Any]])?.first?["code"] as? String
-        let text = Self.text(json)
+        let text = self.text(json)
         logger.notice("OpenAI: \(audio.count) bytes in, \(text.count) characters out")
         return (text, language == "auto" ? detected ?? language : language, nil)
     }
 
-    /// The clean text of a whisper-server or OpenAI answer.
-    private static func text(_ json: [String: Any]) -> String {
-        (json["text"] as? String ?? "")
+    /// The clean text of a whisper-server or OpenAI answer, with the vocabulary's replacements made.
+    private func text(_ json: [String: Any]) -> String {
+        let clean = (json["text"] as? String ?? "")
             .replacingOccurrences(of: "\\[[A-Z_ ]+\\]", with: "", options: .regularExpression)
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespaces)
             // Whisper closes every recording with a period. "?", "!" and "..." stay.
             .replacingOccurrences(of: "(?<!\\.)\\.$", with: "", options: .regularExpression)
+        return vocabulary.apply(to: clean)
     }
 
     /// The curl of one request to whisper-server, not started yet. `maxSeconds` 0 is no limit.
@@ -827,9 +831,9 @@ final class DictationManager {
     }
 
     /// A Ukrainian or Russian prompt keeps English terms. It pulls English speech toward that language, so
-    /// English goes without it.
-    private static func prompt(_ language: String) -> String {
-        ["uk": promptUk, "ru": promptRu][language] ?? ""
+    /// English goes without it. The config's terms come last.
+    private func prompt(_ language: String) -> String {
+        vocabulary.prompt(language).text
     }
 
     /// Ukrainian keyboard layout → "uk", Russian → "ru", any other layout → "en".

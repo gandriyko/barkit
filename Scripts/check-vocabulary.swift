@@ -1,0 +1,33 @@
+// Self-check of BarKit/Vocabulary.swift. Usage:
+//   cat BarKit/Vocabulary.swift Scripts/check-vocabulary.swift | swift -
+let vocabulary = Vocabulary(parsing: """
+# comment
+  Kubernetes
+DOKKA
+
+дзецтейтіс => git status
+ді ей => DA-
+пі ар =>   PR
+broken =>
+ => nothing
+""")
+assert(vocabulary.terms == ["Kubernetes", "DOKKA"], "\(vocabulary.terms)")
+assert(vocabulary.replacements.count == 4, "\(vocabulary.replacements)")
+assert(vocabulary.apply(to: "Перевір Дзецтейтіс і пі ар") == "Перевір git status і PR")
+assert(vocabulary.apply(to: "відкрий ді ей 1348") == "відкрий DA- 1348")
+// Whole words only: "broken" inside "unbroken" stays; a rule to nothing removes the word.
+assert(vocabulary.apply(to: "unbroken broken code") == "unbroken code")
+// $ and \ in the written text stay as they are.
+assert(Vocabulary(parsing: "cost => $1\\n").apply(to: "the cost") == "the $1\\n")
+
+// The prompt: built-in sentences, then terms; English gets the terms only.
+let uk = vocabulary.prompt("uk")
+assert(uk.text == Vocabulary.builtInUk + " Kubernetes, DOKKA.", uk.text)
+assert(uk.dropped == 0)
+assert(vocabulary.prompt("ru").text.hasPrefix(Vocabulary.builtInRu))
+assert(vocabulary.prompt("en").text == "Kubernetes, DOKKA.", vocabulary.prompt("en").text)
+// Over the limit: what doesn't fit is left out and counted.
+let small = vocabulary.prompt("en", limit: 12)
+assert(small.text == "Kubernetes." && small.dropped == 1, "\(small)")
+assert(Vocabulary().prompt("en").text == "")
+print("Vocabulary: OK")
