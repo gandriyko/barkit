@@ -6,7 +6,8 @@ import AppKit
 struct Vocabulary {
     /// Words and phrases such as "Kubernetes" or "DOKKA".
     var terms: [String] = []
-    /// "heard => written": BarKit replaces the heard words with the written ones.
+    /// "heard => written": BarKit replaces the heard words with the written ones. A line with several heard
+    /// forms, "a, b => c", gives one entry per form.
     var replacements: [(heard: String, written: String)] = []
 
     static let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -32,6 +33,8 @@ struct Vocabulary {
     # REPLACEMENT: what the model hears => what BarKit types. Whole words; the left side ignores
     # case, the right side goes in as written. An empty right side removes the word.
     #   дзецтейтіс => git status
+    # Several forms of a word go on one line, with commas between them.
+    #   пуш, пуша, запуш => push
     #
     # LIMIT: terms together take at most \(promptLimit) characters. BarKit takes them in file order
     # and leaves out what doesn't fit.
@@ -50,9 +53,11 @@ struct Vocabulary {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             if let arrow = line.range(of: "=>") {
-                let heard = line[..<arrow.lowerBound].trimmingCharacters(in: .whitespaces)
                 let written = line[arrow.upperBound...].trimmingCharacters(in: .whitespaces)
-                if !heard.isEmpty { replacements.append((heard, written)) }
+                for form in line[..<arrow.lowerBound].components(separatedBy: ",") {
+                    let heard = form.trimmingCharacters(in: .whitespaces)
+                    if !heard.isEmpty { replacements.append((heard, written)) }
+                }
             } else {
                 terms.append(line)
             }

@@ -94,11 +94,14 @@ Kubernetes
 
 # A replacement: what the model hears => what BarKit types
 дзецтейтіс => git status
+
+# Several forms of a word on one line
+пуш, пуша, запуш => push
 ```
 
 - **Terms** go to the model in every language: at the end of the Whisper prompt, and to the Cloud model as `keywords[]` after the built-in terms. A term helps the model but doesn't force it.
 - **Limit:** terms together take at most 300 characters. What doesn't fit is left out, with a warning in the log. Whisper keeps the last 224 tokens of a prompt and drops its start, the built-in sentences, which take about half.
-- **Replacements** change the recognized text before BarKit types it, in the preview panel too: whole words only, the left side ignores case. An empty right side removes the word.
+- **Replacements** change the recognized text before BarKit types it, in the preview panel too: whole words only, the left side ignores case. Commas separate several forms on the left side. An empty right side removes the word.
 - No rules such as "write numbers as digits": Whisper takes its prompt as the text spoken before the recording, not as instructions, and ignores them. In a test with a synthetic voice, such rules changed nothing, while sentences in the wanted style did.
 - To check the parser after a change: `cat BarKit/Vocabulary.swift Scripts/check-vocabulary.swift | swift -`
 

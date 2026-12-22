@@ -17,6 +17,10 @@ assert(vocabulary.apply(to: "Перевір Дзецтейтіс і пі ар") 
 assert(vocabulary.apply(to: "відкрий ді ей 1348") == "відкрий DA- 1348")
 // Whole words only: "broken" inside "unbroken" stays; a rule to nothing removes the word.
 assert(vocabulary.apply(to: "unbroken broken code") == "unbroken code")
+// Several heard forms on one line, separated by commas; empty ones are skipped.
+let forms = Vocabulary(parsing: "пуш, запуш,, пул request , => push")
+assert(forms.replacements.map(\.heard) == ["пуш", "запуш", "пул request"], "\(forms.replacements)")
+assert(forms.apply(to: "Запуш і пуш") == "push і push")
 // $ and \ in the written text stay as they are.
 assert(Vocabulary(parsing: "cost => $1\\n").apply(to: "the cost") == "the $1\\n")
 
