@@ -6,7 +6,6 @@ final class Settings {
         static let pinnedDeviceUID = "pinnedDeviceUID"
         static let pinnedDeviceName = "pinnedDeviceName"
         static let keepDisplayAwake = "keepDisplayAwake"
-        static let keepAwakeOnPower = "keepAwakeOnPower"
         static let dictationEnabled = "dictationEnabled"
         static let dictationKey = "dictationKey"
         static let dictationDetectsLanguage = "dictationDetectsLanguage"
@@ -41,11 +40,6 @@ final class Settings {
     var keepDisplayAwake: Bool {
         get { defaults.bool(forKey: Key.keepDisplayAwake) }
         set { defaults.set(newValue, forKey: Key.keepDisplayAwake) }
-    }
-
-    var keepAwakeOnPower: Bool {
-        get { defaults.bool(forKey: Key.keepAwakeOnPower) }
-        set { defaults.set(newValue, forKey: Key.keepAwakeOnPower) }
     }
 
     var dictationEnabled: Bool {

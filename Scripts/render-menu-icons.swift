@@ -5,7 +5,7 @@ let out = CommandLine.arguments[1]
 let names = [
     "pin", "mic", "exclamationmark.triangle",
     "slider.horizontal.3", "mic.fill", "speaker.wave.2.fill", "sun.max.fill",
-    "cup.and.saucer", "timer", "display", "powerplug",
+    "cup.and.saucer", "timer", "display", "laptopcomputer",
     "waveform.and.mic", "gearshape", "keyboard", "character.bubble", "cpu", "book",
     "globe",
     "power", "rectangle.portrait.and.arrow.right",

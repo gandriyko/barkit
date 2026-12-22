@@ -7,6 +7,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let displayManager: DisplayManager
     private let loginItemManager: LoginItemManager
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
+    private let systemSleepManager = SystemSleepManager()
     private let dictationManager = DictationManager(settings: Settings())
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
     private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: nil, keyEquivalent: "")
@@ -70,9 +71,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return item
     }
     private let keepDisplayOnItem = NSMenuItem(title: "Keep Display On", action: #selector(toggleKeepDisplayOn), keyEquivalent: "")
-    private let keepAwakeOnPowerItem = NSMenuItem(
-        title: "Turn On When Connected to Power",
-        action: #selector(toggleKeepAwakeOnPower),
+    /// The pmset disablesleep setting, separate from the Keep Awake session above it.
+    private let preventSleepItem = NSMenuItem(
+        title: "Prevent System Sleep on AC",
+        action: #selector(togglePreventSleep),
         keyEquivalent: ""
     )
     private let launchAtLoginItem = NSMenuItem(
@@ -114,6 +116,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             self?.updateKeepAwakeMenu()
             self?.updateStatusIcon()
         }
+        systemSleepManager.onStateChange = { [weak self] in self?.updatePreventSleepItem() }
+        systemSleepManager.onError = { message in
+            let alert = NSAlert()
+            alert.messageText = "Cannot change Prevent System Sleep"
+            alert.informativeText = message
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+        systemSleepManager.refresh()
         dictationManager.onStateChange = { [weak self] in
             self?.updateDictationItem()
             self?.updateStatusIcon()
@@ -175,7 +186,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             (levelsItem, "slider.horizontal.3"),
             (keepAwakeItem, "cup.and.saucer"),
             (keepDisplayOnItem, "display"),
-            (keepAwakeOnPowerItem, "powerplug"),
+            (preventSleepItem, "laptopcomputer"),
             (dictationItem, "waveform.and.mic"),
             (launchAtLoginItem, "power"),
         ] + keepAwakeTimedItems.map { ($0, "timer") }
@@ -205,11 +216,17 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             keepAwakeMenu.addItem(item)
         }
         keepAwakeMenu.addItem(.separator())
-        for item in [keepDisplayOnItem, keepAwakeOnPowerItem] {
-            item.target = self
-            keepAwakeMenu.addItem(item)
-        }
+        keepDisplayOnItem.target = self
+        keepAwakeMenu.addItem(keepDisplayOnItem)
+        keepAwakeMenu.addItem(.separator())
+        // Without this, AppKit enables every item that has an action.
+        keepAwakeMenu.autoenablesItems = false
+        preventSleepItem.target = self
+        preventSleepItem.toolTip = "Keeps the Mac awake with the lid closed and no display. "
+            + "macOS applies this on battery too, and it stays on after BarKit quits. Needs an administrator password"
+        keepAwakeMenu.addItem(preventSleepItem)
         updateKeepAwakeMenu()
+        updatePreventSleepItem()
 
         let dictationMenu = NSMenu(title: "Dictation")
         dictationItem.submenu = dictationMenu
@@ -542,6 +559,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         updateLaunchAtLoginItem()
         updateKeepAwakeMenu()
+        updatePreventSleepItem()
+        systemSleepManager.refresh()
         updateDictationItem()
         updateLayoutItem()
         audioManager.refresh()
@@ -556,13 +575,23 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             item.state = isActive && keepAwakeManager.selectedDuration == TimeInterval(item.tag) ? .on : .off
         }
         keepDisplayOnItem.state = keepAwakeManager.keepsDisplayAwake ? .on : .off
-        keepAwakeOnPowerItem.state = keepAwakeManager.startsOnPower ? .on : .off
 
         if let endDate = keepAwakeManager.endDate {
             let minutesLeft = max(1, Int(ceil(endDate.timeIntervalSinceNow / 60)))
             keepAwakeItem.title = "Keep Mac Awake — \(minutesLeft) min left"
         } else {
             keepAwakeItem.title = "Keep Mac Awake"
+        }
+    }
+
+    private func updatePreventSleepItem() {
+        let isOn = systemSleepManager.isSleepDisabled
+        preventSleepItem.state = isOn == true ? .on : .off
+        preventSleepItem.isEnabled = isOn != nil && !systemSleepManager.isChanging
+        if isOn == true, !KeepAwakeManager.isOnPower {
+            preventSleepItem.title = "Prevent System Sleep on AC — Active on Battery"
+        } else {
+            preventSleepItem.title = "Prevent System Sleep on AC"
         }
     }
 
@@ -683,9 +712,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         updateKeepAwakeMenu()
     }
 
-    @objc private func toggleKeepAwakeOnPower() {
-        keepAwakeManager.startsOnPower.toggle()
-        updateKeepAwakeMenu()
+    @objc private func togglePreventSleep() {
+        guard let isOn = systemSleepManager.isSleepDisabled else { return }
+        systemSleepManager.setSleepDisabled(!isOn)
     }
 
     @objc private func changeBrightness(_ sender: BrightnessSlider) {

@@ -27,7 +27,7 @@ Pin your microphone, adjust volume and brightness, keep your Mac awake, dictate 
 | 🔊 | **Volume** | Separate sliders for microphone input level and output volume |
 | ☀️ | **Brightness** | Controls the built-in display and DDC/CI external monitors independently |
 | ☕ | **Keep Awake** | Prevents idle sleep for 30 min, 1, 2, 3 or 5 hours, or until you turn it off |
-| 🔌 | **Awake on Power** | Turns Keep Awake on when the power adapter is connected and off when it is removed |
+| 💻 | **Prevent System Sleep** | Keeps the Mac awake with the lid closed and no display, through `pmset disablesleep`. macOS applies it on battery too |
 | 🗣️ | **[Dictation](docs/dictation.md)** | F5, right Option or Option-Space in any app: speech to text on this Mac with whisper.cpp (or with OpenAI, if you choose it), typed into the frontmost app |
 | 🌐 | **[Caps Lock Layout Switch](docs/caps-lock.md)** | Caps Lock switches to the next keyboard layout on every press, with no delay and no missed presses |
 | 🚀 | **Launch at Login** | Starts with your Mac via `SMAppService` |

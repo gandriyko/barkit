@@ -22,6 +22,7 @@
 		110000000000000000000013 /* IOKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 120000000000000000000016 /* IOKit.framework */; };
 		110000000000000000000014 /* BarKit.icns in Resources */ = {isa = PBXBuildFile; fileRef = 120000000000000000000017 /* BarKit.icns */; };
 		110000000000000000000015 /* KeepAwakeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120000000000000000000018 /* KeepAwakeManager.swift */; };
+		110000000000000000000021 /* SystemSleepManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120000000000000000000024 /* SystemSleepManager.swift */; };
 		110000000000000000000018 /* DictationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120000000000000000000021 /* DictationPreview.swift */; };
 		110000000000000000000019 /* OpenAITranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120000000000000000000022 /* OpenAITranscriber.swift */; };
 		110000000000000000000020 /* Vocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 120000000000000000000023 /* Vocabulary.swift */; };
@@ -48,6 +49,7 @@
 		120000000000000000000016 /* IOKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = IOKit.framework; path = System/Library/Frameworks/IOKit.framework; sourceTree = SDKROOT; };
 		120000000000000000000017 /* BarKit.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = BarKit.icns; sourceTree = "<group>"; };
 		120000000000000000000018 /* KeepAwakeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepAwakeManager.swift; sourceTree = "<group>"; };
+		120000000000000000000024 /* SystemSleepManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSleepManager.swift; sourceTree = "<group>"; };
 		120000000000000000000021 /* DictationPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationPreview.swift; sourceTree = "<group>"; };
 		120000000000000000000022 /* OpenAITranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITranscriber.swift; sourceTree = "<group>"; };
 		120000000000000000000023 /* Vocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Vocabulary.swift; sourceTree = "<group>"; };
@@ -88,6 +90,7 @@
 				120000000000000000000003 /* AudioDevice.swift */,
 				120000000000000000000011 /* LoginItemManager.swift */,
 				120000000000000000000018 /* KeepAwakeManager.swift */,
+				120000000000000000000024 /* SystemSleepManager.swift */,
 				120000000000000000000021 /* DictationPreview.swift */,
 				120000000000000000000022 /* OpenAITranscriber.swift */,
 				120000000000000000000023 /* Vocabulary.swift */,
@@ -198,6 +201,7 @@
 				110000000000000000000003 /* AudioDevice.swift in Sources */,
 				110000000000000000000009 /* LoginItemManager.swift in Sources */,
 				110000000000000000000015 /* KeepAwakeManager.swift in Sources */,
+				110000000000000000000021 /* SystemSleepManager.swift in Sources */,
 				110000000000000000000018 /* DictationPreview.swift in Sources */,
 				110000000000000000000019 /* OpenAITranscriber.swift in Sources */,
 				110000000000000000000020 /* Vocabulary.swift in Sources */,

@@ -19,7 +19,7 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | | &nbsp;&nbsp;Enabled | On: stays awake until you turn it off or quit BarKit. Off: the Mac sleeps normally |
 | <img src="menu-icons/timer.png" width="18" alt=""> | &nbsp;&nbsp;30 Minutes … 5 Hours | Stays awake for the chosen time |
 | <img src="menu-icons/display.png" width="18" alt=""> | &nbsp;&nbsp;Keep Display On | Also stops the display from sleeping |
-| <img src="menu-icons/powerplug.png" width="18" alt=""> | &nbsp;&nbsp;Turn On When Connected to Power | Starts Keep Awake on the adapter, ends it on battery |
+| <img src="menu-icons/laptopcomputer.png" width="18" alt=""> | &nbsp;&nbsp;Prevent System Sleep on AC | Keeps the Mac awake with the lid closed and no display. Asks for an administrator password. See the warning below |
 | <img src="menu-icons/waveform.and.mic.png" width="18" alt=""> | **Dictation (F5)** | System-wide dictation; the title shows the chosen key. See [Dictation](dictation.md) |
 | | &nbsp;&nbsp;Enabled | Turns Dictation on or off |
 | <img src="menu-icons/gearshape.png" width="18" alt=""> | &nbsp;&nbsp;Open … Settings | Shown only while Microphone or Accessibility is not allowed |
@@ -40,4 +40,8 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
 - A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
+- **Prevent System Sleep on AC** runs `pmset -c disablesleep`. The check mark shows the real system setting, also when something else changed it.
+  - **macOS has no separate AC value for this setting.** `pmset` accepts `-c`, but stores one value for the whole system, so the Mac does not sleep on battery either. The item then shows *Active on Battery*.
+  - Turn it off before you put a closed MacBook in a bag: it keeps running, gets hot and drains the battery.
+  - It stays on after BarKit quits. To turn it off without BarKit, run `sudo pmset -c disablesleep 0`.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.

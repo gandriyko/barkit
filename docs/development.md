@@ -10,7 +10,7 @@ Scripts/
 docs/              User docs, the menu screenshot and docs/menu-icons
 ```
 
-The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation records with AVAudioEngine and runs the Homebrew `whisper-server` (through `curl` on a Unix socket); its Cloud model sends the recording to OpenAI with URLSession (`OpenAITranscriber.swift`). The Caps Lock layout switch runs the system `hidutil`.
+The app is built directly with `swiftc`, without an Xcode project build, and uses only system frameworks: AppKit, AVFoundation, Carbon, CoreAudio, CoreGraphics, IOKit and ServiceManagement. Dictation records with AVAudioEngine and runs the Homebrew `whisper-server` (through `curl` on a Unix socket); its Cloud model sends the recording to OpenAI with URLSession (`OpenAITranscriber.swift`). The Caps Lock layout switch runs the system `hidutil`. Prevent System Sleep runs `pmset`, with `osascript` for the administrator dialog.
 
 ## Install options
 
