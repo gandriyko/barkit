@@ -103,6 +103,7 @@ Kubernetes
 - **Limit:** terms together take at most 300 characters. What doesn't fit is left out, with a warning in the log. Whisper keeps the last 224 tokens of a prompt and drops its start, the built-in sentences, which take about half.
 - **Replacements** change the recognized text before BarKit types it, in the preview panel too: whole words only, the left side ignores case. Commas separate several forms on the left side. An empty right side removes the word.
 - No rules such as "write numbers as digits": Whisper takes its prompt as the text spoken before the recording, not as instructions, and ignores them. In a test with a synthetic voice, such rules changed nothing, while sentences in the wanted style did.
+- **Numbers** come out as digits ("5 хвилин", "8080", "25%") because the built-in sentences write them that way. This is a strong hint, not a guarantee: "один брат і дві сестри" and ordinals such as "перший" stay words.
 - To check the parser after a change: `cat BarKit/Vocabulary.swift Scripts/check-vocabulary.swift | swift -`
 
 ## Cloud model (OpenAI)

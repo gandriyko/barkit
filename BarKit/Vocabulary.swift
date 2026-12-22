@@ -18,10 +18,11 @@ struct Vocabulary {
     // the built-in sentences; they take about half. Count tokens if long lists still push them out.
     static let promptLimit = 300
 
-    /// Copy of VOICE_PROMPT in herdr-app lib/voice.js: Ukrainian with English terms and spoken numbers.
-    static let builtInUk = "Знайди задачу ді ей тринадцять сорок вісім і пі ар у GitHub. Зроби commit, push і відкрий pull request. Перевір git status, worktree, Herdr, Claude і Codex. Двадцять тисяч чотириста дев'яносто три, п'ять чотири три вісім дев'ять."
+    /// Ukrainian with English terms and numbers in digits: Whisper copies the style of its prompt, so numbers
+    /// spelled out here come out as words. Based on VOICE_PROMPT in herdr-app lib/voice.js.
+    static let builtInUk = "Знайди задачу ді ей 1348 і пі ар у GitHub. Зроби commit, push і відкрий pull request. Перевір git status, worktree, Herdr, Claude і Codex. Є 2 файли, 3 тести і 4 помилки. 20493, 54389, 5 хвилин, 25%."
     /// The same sentences in Russian.
-    static let builtInRu = "Найди задачу ди эй тринадцать сорок восемь и пи ар в GitHub. Сделай commit, push и открой pull request. Проверь git status, worktree, Herdr, Claude и Codex. Двадцать тысяч четыреста девяносто три, пять четыре три восемь девять."
+    static let builtInRu = "Найди задачу ди эй 1348 и пи ар в GitHub. Сделай commit, push и открой pull request. Проверь git status, worktree, Herdr, Claude и Codex. Есть 2 файла, 3 теста и 4 ошибки. 20493, 54389, 5 минут, 25%."
 
     static let template = """
     # BarKit dictation config. BarKit reads this file at the start of each recording:
