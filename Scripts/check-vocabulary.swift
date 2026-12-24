@@ -34,4 +34,16 @@ assert(vocabulary.prompt("en").text == "Kubernetes, DOKKA.", vocabulary.prompt("
 let small = vocabulary.prompt("en", limit: 12)
 assert(small.text == "Kubernetes." && small.dropped == 1, "\(small)")
 assert(Vocabulary().prompt("en").text == "")
+
+// A leading translate word, in any case and with punctuation after it, asks for a translation of the rest.
+assert(Vocabulary.translateRequest("Англійською, привіт як справи") == "привіт як справи")
+assert(Vocabulary.translateRequest("англійською це") == "це")
+assert(Vocabulary.translateRequest("English: привіт") == "привіт")
+assert(Vocabulary.translateRequest("Englishman привіт") == nil)
+assert(Vocabulary.translateRequest("Переведи задачу в статус QA") == nil)
+assert(Vocabulary.translateRequest("Англійськоюю зламалась") == nil)
+assert(Vocabulary.translateRequest("Скажи англійською це") == nil)
+assert(Vocabulary.translateRequest("Англійською.") == nil)
+assert(vocabulary.translatePrompt().contains("Terms the speaker uses: Kubernetes, DOKKA."))
+assert(!Vocabulary().translatePrompt().contains("Terms"))
 print("Vocabulary: OK")

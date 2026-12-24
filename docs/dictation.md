@@ -1,6 +1,6 @@
 # Dictation
 
-By default Dictation runs everything on this Mac, offline. BarKit records the microphone itself (AVAudioEngine) and turns speech into text with whisper.cpp. Only the optional [Cloud model](#cloud-model-openai) sends recordings to OpenAI.
+By default Dictation runs everything on this Mac, offline. BarKit records the microphone itself (AVAudioEngine) and turns speech into text with whisper.cpp. Only the optional [Cloud model](#cloud-model-openai) sends recordings to OpenAI, and only the optional [translation](#translation-claude-code) sends text to Anthropic.
 
 ## Usage
 
@@ -117,6 +117,21 @@ Kubernetes
 - The text panel doesn't show while you speak: every preview would be a paid upload.
 - BarKit doesn't send a recording without sound. When a request fails, the problem shows in the menu and the recording is lost; BarKit doesn't fall back to a local model.
 - **Detect from Speech** gives OpenAI Ukrainian, English and Russian as hints. The other language modes give one.
+
+## Translation (Claude Code)
+
+With **Dictation → Translate to English → Claude Code** chosen (**Off** by default), a dictation that starts with "Англійською" or "English" is typed in English: "Англійською, привіт, як справи" types "Hi, how are you". Any other dictation is typed as before.
+
+- It needs [Claude Code](https://claude.com/claude-code) installed and logged in. BarKit runs `claude -p` with the Haiku model and your login there, so translations count toward that account's limits.
+- The recognized text goes to Anthropic. The recording stays on this Mac (with a local model).
+- The model also fixes recognition errors, and gets the terms from [Dictation config](#dictation-config).
+- A translation adds 2–3 s. The preview panel shows the text as spoken.
+- When the translation fails or takes over 20 s, BarKit types the text as spoken, without the first word, and shows the problem in the menu.
+- The dictation key does not start a recording during a translation. A press of it stops the translation: BarKit types the text as spoken at once.
+- The first word must come out as written here. Whisper may spell "English" in Cyrillic inside Ukrainian or Russian speech, and with **Language → English** it writes "Англійською" in English: BarKit then types the text as it is, untranslated.
+- The words name the language and are not "Переклади" or "Переведи": those also mean "move" ("Переведи задачу в статус QA").
+- The text is typed into the app that is frontmost when the translation arrives, so stay in it while you wait.
+- The words and the target language are constants in `BarKit/Vocabulary.swift`. A sentence that starts with one of the words is always taken as a request to translate.
 
 ## Troubleshooting
 

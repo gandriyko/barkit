@@ -180,6 +180,13 @@ final class DictationManager {
         set { settings.dictationOffWhenShared = newValue }
     }
 
+    /// "claude": a dictation that starts with a translate word (`Vocabulary.translateWords`) goes to Claude Code
+    /// and is typed in English. "": no translation.
+    var translator: String {
+        get { settings.dictationTranslator }
+        set { settings.dictationTranslator = newValue }
+    }
+
     /// Shows the text while the user speaks. A change works at once, also during a recording.
     var showsPreview: Bool {
         get { settings.dictationPreview }
@@ -344,6 +351,7 @@ final class DictationManager {
         guard phase != .idle, !cancelled else { return }
         cancelled = true
         cancelMessage = message
+        if let translation, translation.isRunning { kill(translation.processIdentifier, SIGKILL) }
         stopRecording() // recordingEnded sees the flag and drops the audio
     }
 
@@ -360,7 +368,11 @@ final class DictationManager {
             record()
             pressStart = phase == .idle ? nil : Date()
         case .starting, .recording: if pressStart == nil { stopOnRelease = true }
-        case .transcribing: break
+        // A translation may take up to `translateSeconds`: the key stops it, and the text is typed as spoken.
+        case .transcribing:
+            guard let translation, translation.isRunning else { break }
+            translationSkipped = true
+            kill(translation.processIdentifier, SIGKILL)
         }
     }
 
@@ -619,13 +631,94 @@ final class DictationManager {
         }
         if let error { return set(.idle, message: error) }
         if text.isEmpty { return set(.idle, message: "No speech heard") }
+        guard translator == "claude", let request = Vocabulary.translateRequest(text) else { return deliver(text) }
+        translate(request, vocabulary.translatePrompt())
+    }
+
+    /// Types the final text, or copies it when BarKit may not type.
+    private func deliver(_ text: String, problem: String? = nil) {
         guard AXIsProcessTrusted() else {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            return set(.idle, message: "Copied. Allow Accessibility for BarKit to type")
+            let copied = "Copied. Allow Accessibility for BarKit to type"
+            return set(.idle, message: problem.map { $0 + ". " + copied } ?? copied)
         }
         type(text)
-        set(.idle)
+        set(.idle, message: problem)
+    }
+
+    private static let translateSeconds: TimeInterval = 20
+    /// The `claude` of the translation in work, for a cancel to stop. Main thread only.
+    private var translation: Process?
+    /// The user stopped the translation in work with the dictation key.
+    private var translationSkipped = false
+
+    /// Translates the text into English with Claude Code (`claude -p`, with the user's own login there) and
+    /// delivers the answer. A failed translation delivers the text as spoken, so the dictation isn't lost.
+    private func translate(_ text: String, _ prompt: String) {
+        // Files, not pipes and arguments: a pipe is read to its end, which never comes while a process that
+        // `claude` left behind holds it, and arguments show the dictation to every process in `ps`.
+        let folder = NSTemporaryDirectory() + "barkit-translate-\(UUID().uuidString)"
+        let files = ["in", "out", "err"].map { folder + "/" + $0 }
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        for (file, contents) in zip(files, ["<dictation>\(text)</dictation>", "", ""]) {
+            FileManager.default.createFile(atPath: file, contents: Data(contents.utf8))
+        }
+        // No tools, MCP servers, skills or settings: hooks and CLAUDE.md of the user would get into every
+        // translation. Not `--bare`: it reads no claude.ai login. `~/.local/bin` is where Claude Code installs.
+        let process = Self.shell(
+            "PATH=\"$HOME/.local/bin:$PATH\"; exec claude -p --model haiku --tools '' --strict-mcp-config --disable-slash-commands --no-session-persistence --setting-sources '' --system-prompt \"$1\"",
+            [prompt]
+        )
+        process.standardInput = FileHandle(forReadingAtPath: files[0])
+        process.standardOutput = FileHandle(forWritingAtPath: files[1])
+        process.standardError = FileHandle(forWritingAtPath: files[2])
+        process.currentDirectoryURL = URL(fileURLWithPath: folder)
+        process.terminationHandler = { process in
+            let read = { (file: String) in (try? String(contentsOfFile: file, encoding: .utf8)) ?? "" }
+            let (output, error) = (read(files[1]), read(files[2]))
+            try? FileManager.default.removeItem(atPath: folder)
+            DispatchQueue.main.async { self.translated(text, output, error, process) }
+        }
+        do { try process.run() } catch {
+            try? FileManager.default.removeItem(atPath: folder)
+            return deliver(text, problem: "Not translated: cannot run Claude Code: \(error.localizedDescription)")
+        }
+        translation = process
+        // SIGKILL: `claude` has nothing to save, and a SIGTERM it ignores would leave dictation stuck.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.translateSeconds) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+    }
+
+    private func translated(_ text: String, _ output: String, _ error: String, _ process: Process) {
+        translation = nil
+        let skipped = translationSkipped
+        translationSkipped = false
+        if cancelled {
+            cancelled = false
+            return set(.idle)
+        }
+        if skipped { return deliver(text) }
+        // One line, as the Whisper text is: a line break would press Return in the frontmost app.
+        let answer = output
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "(?<!\\.)\\.$", with: "", options: .regularExpression)
+        logger.notice("claude exited \(process.terminationStatus): \(text.count) characters in, \(answer.count) out")
+        var problem: String?
+        if process.terminationReason == .uncaughtSignal {
+            problem = "Claude Code took over \(Int(Self.translateSeconds)) s"
+        } else if process.terminationStatus != 0 || answer.isEmpty {
+            // `claude -p` prints some problems, such as a missing login, to stdout.
+            let said = Self.tail(error + " " + answer)
+            problem = said.isEmpty ? "Claude Code gave no answer" : said
+        } else if answer.count > text.count * 3 + 40 {
+            // ponytail: a length check, not a language check. A much longer answer is the model replying to
+            // the text and not translating it.
+            problem = "the answer was not a translation"
+        }
+        deliver(problem == nil ? answer : text, problem: problem.map { "Not translated: " + $0 })
     }
 
     /// True when the first `bytes` of the audio hold all its speech: from 0.3 s before that point on there is

@@ -17,6 +17,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let dictationEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleDictation), keyEquivalent: "")
     private let dictationPreviewItem = NSMenuItem(title: "Show Text While Speaking", action: #selector(toggleDictationPreview), keyEquivalent: "")
     private let dictationSharedItem = NSMenuItem(title: "Off During macOS Screen Sharing", action: #selector(toggleDictationShared), keyEquivalent: "")
+    private let dictationTranslateItem = NSMenuItem(title: "Translate to English", action: nil, keyEquivalent: "")
+    private let dictationTranslateItems = [("Off", ""), ("Claude Code", "claude")].map { title, translator in
+        let item = NSMenuItem(title: title, action: #selector(selectDictationTranslator), keyEquivalent: "")
+        item.representedObject = translator
+        return item
+    }
     private let dictationKeyItem = NSMenuItem(title: "Key", action: nil, keyEquivalent: "")
     private let dictationKeyItems = DictationManager.Key.allCases.map { key in
         let item = NSMenuItem(title: key.title, action: #selector(selectDictationKey), keyEquivalent: "")
@@ -263,6 +269,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         openAIKeyItem.target = self
         dictationModelItem.submenu?.addItem(openAIKeyItem)
         dictationMenu.addItem(dictationModelItem)
+        dictationTranslateItem.submenu = NSMenu(title: "Translate to English")
+        dictationTranslateItem.image = Self.symbol("translate", "Translate to English")
+        dictationTranslateItem.toolTip = "Start a dictation with “Англійською” or “English”: BarKit types the rest in English"
+        for item in dictationTranslateItems {
+            item.target = self
+            dictationTranslateItem.submenu?.addItem(item)
+        }
+        dictationTranslateItems[1].toolTip = "The text goes to Anthropic through Claude Code (claude -p), which must be installed and logged in"
+        dictationMenu.addItem(dictationTranslateItem)
         vocabularyItem.target = self
         vocabularyItem.image = Self.symbol("book", "Dictation config")
         vocabularyItem.toolTip = "dictation.conf: terms and replacements. Read at the start of each recording"
@@ -601,6 +616,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationPreviewItem.state = dictationManager.showsPreview ? .on : .off
         dictationPreviewItem.toolTip = dictationManager.model == .cloud ? "Works only with the local models" : nil
         dictationSharedItem.state = dictationManager.offWhenShared ? .on : .off
+        for item in dictationTranslateItems {
+            item.state = item.representedObject as? String == dictationManager.translator ? .on : .off
+        }
         // A missing permission outranks the last message: nothing works fully until it is granted.
         let missing = dictationManager.isEnabled ? dictationManager.missingPermissions : []
         let problem = missing.isEmpty ? dictationManager.message : "Allow " + missing.joined(separator: ", ")
@@ -696,6 +714,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func toggleDictationShared() {
         dictationManager.offWhenShared.toggle()
+        updateDictationItem()
+    }
+
+    @objc private func selectDictationTranslator(_ sender: NSMenuItem) {
+        guard let translator = sender.representedObject as? String else { return }
+        dictationManager.translator = translator
         updateDictationItem()
     }
 
