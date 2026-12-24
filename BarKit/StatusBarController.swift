@@ -271,7 +271,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         dictationMenu.addItem(dictationModelItem)
         dictationTranslateItem.submenu = NSMenu(title: "Translate to English")
         dictationTranslateItem.image = Self.symbol("translate", "Translate to English")
-        dictationTranslateItem.toolTip = "Start a dictation with “Переклади” or “Переведи”: BarKit types the rest in English"
+        dictationTranslateItem.toolTip = "Start a dictation with “Англійською” or “English”: BarKit types the rest in English"
         for item in dictationTranslateItems {
             item.target = self
             dictationTranslateItem.submenu?.addItem(item)

@@ -94,7 +94,9 @@ struct Vocabulary {
 
     /// A dictation that starts with one of these words asks to translate the rest into English.
     // ponytail: fixed words and a fixed target language. Move them to dictation.conf when someone needs others.
-    static let translateWords = ["переклади", "переведи"]
+    // Regular expressions. The language and not "переклади" or "переведи": those also mean "move"
+    // ("переведи задачу в статус QA").
+    static let translateWords = ["англійською", "english"]
 
     /// The text after a leading translate word; nil when the text doesn't start with one or nothing follows it.
     static func translateRequest(_ text: String) -> String? {

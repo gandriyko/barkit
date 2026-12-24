@@ -368,7 +368,11 @@ final class DictationManager {
             record()
             pressStart = phase == .idle ? nil : Date()
         case .starting, .recording: if pressStart == nil { stopOnRelease = true }
-        case .transcribing: break
+        // A translation may take up to `translateSeconds`: the key stops it, and the text is typed as spoken.
+        case .transcribing:
+            guard let translation, translation.isRunning else { break }
+            translationSkipped = true
+            kill(translation.processIdentifier, SIGKILL)
         }
     }
 
@@ -636,7 +640,8 @@ final class DictationManager {
         guard AXIsProcessTrusted() else {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            return set(.idle, message: "Copied. Allow Accessibility for BarKit to type")
+            let copied = "Copied. Allow Accessibility for BarKit to type"
+            return set(.idle, message: problem.map { $0 + ". " + copied } ?? copied)
         }
         type(text)
         set(.idle, message: problem)
@@ -645,6 +650,8 @@ final class DictationManager {
     private static let translateSeconds: TimeInterval = 20
     /// The `claude` of the translation in work, for a cancel to stop. Main thread only.
     private var translation: Process?
+    /// The user stopped the translation in work with the dictation key.
+    private var translationSkipped = false
 
     /// Translates the text into English with Claude Code (`claude -p`, with the user's own login there) and
     /// delivers the answer. A failed translation delivers the text as spoken, so the dictation isn't lost.
@@ -686,10 +693,13 @@ final class DictationManager {
 
     private func translated(_ text: String, _ output: String, _ error: String, _ process: Process) {
         translation = nil
+        let skipped = translationSkipped
+        translationSkipped = false
         if cancelled {
             cancelled = false
             return set(.idle)
         }
+        if skipped { return deliver(text) }
         // One line, as the Whisper text is: a line break would press Return in the frontmost app.
         let answer = output
             .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
