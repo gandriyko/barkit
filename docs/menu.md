@@ -26,6 +26,7 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | <img src="menu-icons/keyboard.png" width="18" alt=""> | &nbsp;&nbsp;Key | F5, Right Option or Option-Space |
 | <img src="menu-icons/character.bubble.png" width="18" alt=""> | &nbsp;&nbsp;Language | From Keyboard Layout, Detect from Speech, or always Ukrainian, English or Russian |
 | <img src="menu-icons/cpu.png" width="18" alt=""> | &nbsp;&nbsp;Model | Fast (large-v3-turbo) or Accurate (large-v3), which BarKit downloads when missing, or Cloud (OpenAI). **OpenAI API Key…** adds, replaces or removes the key |
+| <img src="menu-icons/translate.png" width="18" alt=""> | &nbsp;&nbsp;Translate to English | Off or Claude Code: a dictation that starts with "Переклади" or "Переведи" is typed in English. Off by default. See [Translation](dictation.md#translation-claude-code) |
 | <img src="menu-icons/book.png" width="18" alt=""> | &nbsp;&nbsp;Edit Config… | Opens `dictation.conf`: your terms and replacements. See [Dictation config](dictation.md#dictation-config) |
 | | &nbsp;&nbsp;Show Text While Speaking | Shows the recognized text in a panel at the bottom of the screen during a recording. Off by default; local models only |
 | | &nbsp;&nbsp;Off During macOS Screen Sharing | While another Mac watches this one through macOS Screen Sharing (not other remote desktop apps), the dictation key does nothing here: the BarKit on that Mac dictates. On by default |
