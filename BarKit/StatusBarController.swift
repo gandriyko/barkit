@@ -7,6 +7,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let displayManager: DisplayManager
     private let loginItemManager: LoginItemManager
     private let keepAwakeManager = KeepAwakeManager(settings: Settings())
+    private let nightShift = NightShift()
+    private lazy var dayNight = DayNightSchedule(nightShift: nightShift)
+    private let nightShiftItem = NSMenuItem(title: "Night Shift", action: nil, keyEquivalent: "")
+    private let nightShiftMenu = NSMenu(title: "Night Shift")
+    private var nightShiftState: NightShiftState?
     private let systemSleepManager = SystemSleepManager()
     private let dictationManager = DictationManager(settings: Settings())
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
@@ -190,6 +195,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let icons: [(NSMenuItem, String)] = [
             (pinItem, "pin"),
             (levelsItem, "slider.horizontal.3"),
+            (nightShiftItem, "moon"),
             (keepAwakeItem, "cup.and.saucer"),
             (keepDisplayOnItem, "display"),
             (preventSleepItem, "laptopcomputer"),
@@ -211,6 +217,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         levelsItem.submenu = levelsMenu
         menu.addItem(levelsItem)
         rebuildLevelsMenu()
+
+        nightShiftItem.submenu = nightShiftMenu
+        nightShiftMenu.autoenablesItems = false
+        menu.addItem(nightShiftItem)
+        dayNight.onChange = { [weak self] in self?.updateNightShiftTitle() }
+        dayNight.start()
+        updateNightShiftMenu()
 
         keepAwakeItem.submenu = keepAwakeMenu
         menu.addItem(keepAwakeItem)
@@ -337,6 +350,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         levelsMenu.addItem(.separator())
         addBrightnessItems()
     }
+
 
     private func addUnavailableLevelsItem(_ title: String) {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -573,6 +587,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         updateLaunchAtLoginItem()
+        updateNightShiftMenu()
         updateKeepAwakeMenu()
         updatePreventSleepItem()
         systemSleepManager.refresh()
@@ -783,6 +798,116 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         updateLaunchAtLoginItem()
     }
 
+    // MARK: Night Shift
+
+    private func updateNightShiftTitle() {
+        guard let state = nightShift.read(), state.isOn else {
+            nightShiftItem.title = "Night Shift"
+            return
+        }
+        nightShiftItem.title = "Night Shift (\(Int(state.temperature.rounded())) K)"
+    }
+
+    private func updateNightShiftMenu() {
+        updateNightShiftTitle()
+        nightShiftMenu.removeAllItems()
+        guard nightShift.read() != nil else {
+            let item = NSMenuItem(title: "Night Shift unavailable", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            nightShiftMenu.addItem(item)
+            return
+        }
+
+        let enabledItem = NSMenuItem(title: "Day & Night", action: #selector(toggleDayNight), keyEquivalent: "")
+        enabledItem.target = self
+        enabledItem.state = dayNight.isEnabled ? .on : .off
+        enabledItem.toolTip = "BarKit sets the daytime temperature at sunrise and the evening one at sunset. "
+            + "It turns off the macOS Night Shift schedule"
+        nightShiftMenu.addItem(enabledItem)
+
+        nightShiftMenu.addItem(makeTemperatureItem(title: "Daytime", temperature: dayTemperature, isNight: false))
+        nightShiftMenu.addItem(makeTemperatureItem(title: "After Sunset", temperature: nightTemperature, isNight: true))
+
+        nightShiftMenu.addItem(.separator())
+        let sunItem = NSMenuItem(title: sunTitle(), action: nil, keyEquivalent: "")
+        sunItem.image = Self.symbol("sunset", "Sunrise and sunset")
+        sunItem.isEnabled = false
+        if let location = dayNight.location {
+            sunItem.toolTip = String(
+                format: "For %@ (%.2f, %.2f), from the time zone. The color changes over %d minutes",
+                location.identifier, location.latitude, location.longitude, Int(DayNightSchedule.fadeMinutes)
+            )
+        }
+        nightShiftMenu.addItem(sunItem)
+    }
+
+    private var dayTemperature: Double { dayNight.dayTemperature }
+    private var nightTemperature: Double { dayNight.nightTemperature }
+
+    private func sunTitle() -> String {
+        guard let sun = dayNight.sunTimes() else { return "Sunset unknown for this time zone" }
+        switch sun.kind {
+        case .alwaysDay: return "Polar day: no sunset today"
+        case .alwaysNight: return "Polar night: no sunrise today"
+        case let .normal(sunrise, sunset):
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            return "Sunrise \(formatter.string(from: sunrise)), Sunset \(formatter.string(from: sunset))"
+        }
+    }
+
+    private func makeTemperatureItem(title: String, temperature: Double, isNight: Bool) -> NSMenuItem {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 270, height: 80))
+        let label = NSTextField(labelWithString: title)
+        label.frame = NSRect(x: 14, y: 56, width: 160, height: 18)
+        view.addSubview(label)
+
+        let icon = NSImageView(frame: NSRect(x: 14, y: 30, width: 16, height: 16))
+        icon.image = NSImage(systemSymbolName: isNight ? "moon" : "sun.max", accessibilityDescription: title)
+        icon.contentTintColor = .secondaryLabelColor
+        view.addSubview(icon)
+
+        let slider = ColorTemperatureSlider(
+            value: Double(ColorTemperature.nearestStep(to: temperature)),
+            minValue: 0,
+            maxValue: Double(ColorTemperature.steps.count - 1),
+            target: self,
+            action: #selector(changeColorTemperature(_:))
+        )
+        slider.isNight = isNight
+        slider.toolTip = "Left: 6500 K, Night Shift off. Right: 2700 K, the warmest Night Shift color"
+        slider.place(in: view)
+
+        let item = NSMenuItem()
+        item.view = view
+        return item
+    }
+
+    @objc private func toggleDayNight() {
+        dayNight.isEnabled.toggle()
+        updateNightShiftMenu()
+    }
+
+    @objc private func changeColorTemperature(_ sender: ColorTemperatureSlider) {
+        sender.updateLabels()
+        let temperature = sender.temperature
+        let isDragging = NSApp.currentEvent?.type == .leftMouseDragged
+        if isDragging {
+            // Show the color on the screen while the knob moves.
+            dayNight.preview(temperature)
+            return
+        }
+        if sender.isNight {
+            dayNight.nightTemperature = temperature
+        } else {
+            dayNight.dayTemperature = temperature
+        }
+        if !dayNight.isEnabled {
+            dayNight.isEnabled = true
+            updateNightShiftMenu()
+        }
+    }
+
     @objc private func quit() {
         NSApp.terminate(nil)
     }
@@ -806,6 +931,45 @@ private class PercentSlider: NSSlider {
 
     func updatePercent() {
         percentLabel.stringValue = "\(Int((doubleValue * 100).rounded()))%"
+    }
+}
+
+/// A color temperature from ColorTemperature.steps, one tick mark for each. Shows the temperature to
+/// the right and the melanopic light below; both follow the knob while it is dragged.
+private final class ColorTemperatureSlider: NSSlider {
+    var isNight = false
+    private let temperatureLabel = NSTextField(labelWithString: "")
+    private let melanopicLabel = NSTextField(labelWithString: "")
+
+    var temperature: Double {
+        ColorTemperature.steps[Int(doubleValue.rounded()).clamped(to: 0 ... ColorTemperature.steps.count - 1)]
+    }
+
+    func place(in view: NSView) {
+        isContinuous = true
+        numberOfTickMarks = ColorTemperature.steps.count
+        allowsTickMarkValuesOnly = true
+        tickMarkPosition = .below
+        frame = NSRect(x: 38, y: 20, width: 172, height: 30)
+        temperatureLabel.frame = NSRect(x: 210, y: 30, width: 46, height: 16)
+        temperatureLabel.alignment = .right
+        temperatureLabel.textColor = .secondaryLabelColor
+        temperatureLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        melanopicLabel.frame = NSRect(x: 38, y: 4, width: 218, height: 16)
+        melanopicLabel.textColor = .secondaryLabelColor
+        melanopicLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        melanopicLabel.toolTip = "How much the screen white stimulates the melanopsin cells of the eye, "
+            + "compared with unadjusted white (6500 K) at the same brightness. An estimate"
+        view.addSubview(self)
+        view.addSubview(temperatureLabel)
+        view.addSubview(melanopicLabel)
+        updateLabels()
+    }
+
+    func updateLabels() {
+        temperatureLabel.stringValue = "\(Int(temperature)) K"
+        let percent = Int((MelanopicLight.ratio(temperature: temperature) * 100).rounded())
+        melanopicLabel.stringValue = "Melanopic Light: \(percent)%"
     }
 }
 

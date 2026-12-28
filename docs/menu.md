@@ -15,6 +15,11 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | <img src="menu-icons/mic.fill.png" width="18" alt=""> | &nbsp;&nbsp;*microphone* | Input level of the current microphone |
 | <img src="menu-icons/speaker.wave.2.fill.png" width="18" alt=""> | &nbsp;&nbsp;*output device* | Volume of the current output device |
 | <img src="menu-icons/sun.max.fill.png" width="18" alt=""> | &nbsp;&nbsp;*displays* | Brightness of each display |
+| <img src="menu-icons/moon.png" width="18" alt=""> | **Night Shift** | One screen color by day and another after sunset, instead of f.lux. The title shows the temperature while Night Shift is on. See below |
+| | &nbsp;&nbsp;Day & Night | Turns the BarKit schedule on or off. Off by default; moving a slider turns it on |
+| <img src="menu-icons/sun.max.png" width="18" alt=""> | &nbsp;&nbsp;Daytime | Temperature from sunrise to sunset, with **Melanopic Light** below the slider. 6500 K by default |
+| <img src="menu-icons/moon.png" width="18" alt=""> | &nbsp;&nbsp;After Sunset | Temperature from sunset to sunrise. 3500 K by default |
+| <img src="menu-icons/sunset.png" width="18" alt=""> | &nbsp;&nbsp;Sunrise, Sunset | Today's times for your time zone |
 | <img src="menu-icons/cup.and.saucer.png" width="18" alt=""> | **Keep Mac Awake** | Shows the time left while a timed session runs |
 | | &nbsp;&nbsp;Enabled | On: stays awake until you turn it off or quit BarKit. Off: the Mac sleeps normally |
 | <img src="menu-icons/timer.png" width="18" alt=""> | &nbsp;&nbsp;30 Minutes … 5 Hours | Stays awake for the chosen time |
@@ -40,9 +45,13 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 - **Pin Microphone** switches back to your device whenever macOS changes the default input. A disconnected device shows as <img src="menu-icons/exclamationmark.triangle.png" width="18" alt=""> *Unavailable* and is restored when it reconnects. Turn Pin Microphone off to let macOS choose the input again.
 - Devices without an adjustable volume level show as unavailable.
 - Brightness for external monitors uses DDC/CI. Support depends on the monitor, cable, adapter or dock.
-- A manually started Keep Awake session ends when BarKit quits and does not resume on relaunch.
-- **Prevent System Sleep on AC** runs `pmset -c disablesleep`. The check mark shows the real system setting, also when something else changed it.
-  - **macOS has no separate AC value for this setting.** `pmset` accepts `-c`, but stores one value for the whole system, so the Mac does not sleep on battery either. The item then shows *Active on Battery*.
-  - Turn it off before you put a closed MacBook in a bag: it keeps running, gets hot and drains the battery.
-  - It stays on after BarKit quits. To turn it off without BarKit, run `sudo pmset -c disablesleep 0`.
+- **Night Shift** uses the macOS Night Shift. It needs no permission.
+  - The sliders stop at 6500 K (Night Shift off), 6000 K, then every 500 K down to 3000 K, and 2700 K. macOS limits Night Shift to 2700–6000 K.
+  - While you drag a slider, the screen shows that color. When you let go, the screen returns to the schedule.
+  - The color changes over 40 minutes after sunrise and after sunset.
+  - BarKit computes sunrise and sunset for the main city of your time zone, from `/usr/share/zoneinfo/zone.tab`. Far from that city, the times can differ by tens of minutes.
+  - **Day & Night** turns off the macOS Night Shift schedule. Turning **Day & Night** off turns Night Shift off.
+  - The schedule works only while BarKit runs. A change in Control Center stays until the next change of the schedule.
+  - Quit f.lux when you use Night Shift: both change the screen colors, and the effects add up.
+- **Melanopic Light** shows how much the screen white stimulates the melanopsin cells of the eye, compared with unadjusted white. It is an estimate: BarKit compares two blackbody spectra at the same luminance with the CIE S 026 melanopic curve, the slider color and 6500 K. The value does not include brightness.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
