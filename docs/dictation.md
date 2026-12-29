@@ -136,4 +136,5 @@ With **Dictation → Translate to English → Claude Code** chosen (**Off** by d
 ## Troubleshooting
 
 - On Apple keyboards, F5 reaches apps only with `fn` or with **Use F1, F2, etc. keys as standard function keys** turned on. Right Option and Option-Space work without it. Right Option needs Accessibility permission.
+- After a USB microphone or webcam reconnects, macOS can leave BarKit with an old list of audio devices: the key beeps and nothing is recorded. BarKit then restarts by itself (at most once in 10 minutes). Press the key again after the restart.
 - Dictation does nothing: open the BarKit menu. The problem shows next to **Dictation (F5)**. Logs: `/usr/bin/log show --last 10m --predicate 'subsystem == "com.barkit.app" AND category == "Dictation"'`

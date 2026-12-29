@@ -72,6 +72,8 @@ final class DictationManager {
     private static let shellPath = "PATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"; "
 
     private let settings: Settings
+    /// When BarKit started (the manager is made at launch), for `relaunchForStaleAudio`.
+    private let launched = Date()
     private let logger = Logger(subsystem: "com.barkit.app", category: "Dictation")
     private var hotKey: EventHotKeyRef?
     /// Global NSEvent monitor for the right Option key; it needs Accessibility.
@@ -391,6 +393,35 @@ final class DictationManager {
         }
     }
 
+    /// After a USB audio device reconnects, CoreAudio in this process can keep its old device objects
+    /// (the server answers '!obj'): every new AVAudioEngine then gets device 0, while a new process sees the mic.
+    /// No public API refreshes them, so BarKit starts again. At most once in 10 minutes, and not in the first
+    /// minute after a start, so a Mac with no microphone doesn't restart on every press.
+    private func relaunchForStaleAudio() -> Bool {
+        let key = "dictationAudioRelaunchedAt"
+        let now = Date()
+        let last = UserDefaults.standard.object(forKey: key) as? Date ?? .distantPast
+        guard now.timeIntervalSince(launched) > 60, now.timeIntervalSince(last) > 600 else { return false }
+        UserDefaults.standard.set(now, forKey: key)
+        logger.error("No input format from AVAudioEngine: restarting BarKit for a fresh CoreAudio state")
+        // The shell waits until this process exits, then opens the app again: `open` on a running app only
+        // activates it.
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = [
+            "-c", "while kill -0 \(getpid()) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
+            Bundle.main.bundlePath,
+        ]
+        do {
+            try relaunch.run()
+        } catch {
+            logger.error("Failed to restart BarKit: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) } // after the beep
+        return true
+    }
+
     private func set(_ phase: Phase, message: String? = nil) {
         self.phase = phase
         self.message = message
@@ -488,6 +519,9 @@ final class DictationManager {
         guard format.sampleRate > 0,
               let converter = AVAudioConverter(from: format, to: Self.pcmFormat) else {
             stopServer()
+            if relaunchForStaleAudio() {
+                return set(.idle, message: "Microphone lost after a device change: BarKit restarts, press the key again")
+            }
             return set(.idle, message: "Recording failed: no microphone")
         }
         converter.downmix = true
