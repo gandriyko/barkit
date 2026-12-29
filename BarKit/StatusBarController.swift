@@ -857,12 +857,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     }
 
     private func makeTemperatureItem(title: String, temperature: Double, isNight: Bool) -> NSMenuItem {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 270, height: 80))
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 270, height: 64))
         let label = NSTextField(labelWithString: title)
-        label.frame = NSRect(x: 14, y: 56, width: 160, height: 18)
+        label.frame = NSRect(x: 14, y: 40, width: 160, height: 18)
         view.addSubview(label)
 
-        let icon = NSImageView(frame: NSRect(x: 14, y: 30, width: 16, height: 16))
+        let icon = NSImageView(frame: NSRect(x: 14, y: 14, width: 16, height: 16))
         icon.image = NSImage(systemSymbolName: isNight ? "moon" : "sun.max", accessibilityDescription: title)
         icon.contentTintColor = .secondaryLabelColor
         view.addSubview(icon)
@@ -935,11 +935,10 @@ private class PercentSlider: NSSlider {
 }
 
 /// A color temperature from ColorTemperature.steps, one tick mark for each. Shows the temperature to
-/// the right and the melanopic light below; both follow the knob while it is dragged.
+/// the right; it follows the knob while it is dragged.
 private final class ColorTemperatureSlider: NSSlider {
     var isNight = false
     private let temperatureLabel = NSTextField(labelWithString: "")
-    private let melanopicLabel = NSTextField(labelWithString: "")
 
     var temperature: Double {
         ColorTemperature.steps[Int(doubleValue.rounded()).clamped(to: 0 ... ColorTemperature.steps.count - 1)]
@@ -950,26 +949,18 @@ private final class ColorTemperatureSlider: NSSlider {
         numberOfTickMarks = ColorTemperature.steps.count
         allowsTickMarkValuesOnly = true
         tickMarkPosition = .below
-        frame = NSRect(x: 38, y: 20, width: 172, height: 30)
-        temperatureLabel.frame = NSRect(x: 210, y: 30, width: 46, height: 16)
+        frame = NSRect(x: 38, y: 4, width: 172, height: 30)
+        temperatureLabel.frame = NSRect(x: 210, y: 14, width: 46, height: 16)
         temperatureLabel.alignment = .right
         temperatureLabel.textColor = .secondaryLabelColor
         temperatureLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        melanopicLabel.frame = NSRect(x: 38, y: 4, width: 218, height: 16)
-        melanopicLabel.textColor = .secondaryLabelColor
-        melanopicLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        melanopicLabel.toolTip = "How much the screen white stimulates the melanopsin cells of the eye, "
-            + "compared with unadjusted white (6500 K) at the same brightness. An estimate"
         view.addSubview(self)
         view.addSubview(temperatureLabel)
-        view.addSubview(melanopicLabel)
         updateLabels()
     }
 
     func updateLabels() {
         temperatureLabel.stringValue = "\(Int(temperature)) K"
-        let percent = Int((MelanopicLight.ratio(temperature: temperature) * 100).rounded())
-        melanopicLabel.stringValue = "Melanopic Light: \(percent)%"
     }
 }
 

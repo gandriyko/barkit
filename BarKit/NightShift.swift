@@ -8,12 +8,14 @@ struct NightShiftState: Equatable {
     let strength: Double
 
     /// The white point on the screen now, in kelvin.
-    var temperature: Double { isOn ? NightShift.temperature(strength: strength) : MelanopicLight.whiteTemperature }
+    var temperature: Double { isOn ? NightShift.temperature(strength: strength) : NightShift.whiteTemperature }
 }
 
 /// Reads and changes Night Shift through the private CBBlueLightClient class of CoreBrightness.
 /// It is the same setting as System Settings > Displays > Night Shift and needs no permission.
 final class NightShift {
+    /// Unadjusted white, Night Shift off.
+    static let whiteTemperature = 6500.0
     static let warmestTemperature = 2700.0
     static let leastWarmTemperature = 6000.0
 
@@ -94,7 +96,7 @@ final class NightShift {
     /// Shows a white point: 6500 K and above turns Night Shift off.
     func apply(temperature: Double, commit: Bool = true) {
         guard let state = read() else { return }
-        if temperature >= MelanopicLight.whiteTemperature {
+        if temperature >= NightShift.whiteTemperature {
             if state.isOn { setOn(false) }
             return
         }
@@ -143,7 +145,7 @@ final class DayNightSchedule {
                 start()
             } else {
                 stop()
-                nightShift.apply(temperature: MelanopicLight.whiteTemperature)
+                nightShift.apply(temperature: NightShift.whiteTemperature)
             }
             onChange?()
         }
@@ -316,43 +318,5 @@ struct SunTimes {
             let declination = -23.44 * cos(2 * Double.pi / 365 * (Double(dayOfYear) + 10))
             kind = latitude * declination > 0 ? .alwaysDay : .alwaysNight
         }
-    }
-}
-
-/// Melanopic light of a white point compared with unadjusted white (6500 K) at the same luminance:
-/// the ratio of the melanopic daylight efficacy ratios (CIE S 026) of two blackbody spectra.
-enum MelanopicLight {
-    static let whiteTemperature = 6500.0
-
-    // 380...780 nm in 10 nm steps.
-    private static let photopic: [Double] = [
-        0.000039, 0.00012, 0.000396, 0.00121, 0.004, 0.0116, 0.023, 0.038, 0.06, 0.09098,
-        0.13902, 0.20802, 0.323, 0.503, 0.71, 0.862, 0.954, 0.99495, 0.995, 0.952,
-        0.87, 0.757, 0.631, 0.503, 0.381, 0.265, 0.175, 0.107, 0.061, 0.032,
-        0.017, 0.00821, 0.004102, 0.002091, 0.001047, 0.00052, 0.000249, 0.00012, 0.00006, 0.00003,
-        0.000015,
-    ]
-    private static let melanopic: [Double] = [
-        0.000918, 0.00361, 0.0127, 0.0398, 0.106, 0.229, 0.414, 0.627, 0.817, 0.948,
-        0.999, 0.984, 0.904, 0.766, 0.592, 0.413, 0.263, 0.155, 0.0855, 0.0447,
-        0.0225, 0.011, 0.00532, 0.00255, 0.00122, 0.000589, 0.000287, 0.000142, 0.0000715, 0.0000365,
-        0.0000189, 0.00001, 0.0000053, 0, 0, 0, 0, 0, 0, 0,
-        0,
-    ]
-
-    static func ratio(temperature: Double) -> Double {
-        efficacy(temperature) / efficacy(whiteTemperature)
-    }
-
-    private static func efficacy(_ temperature: Double) -> Double {
-        var melanopicSum = 0.0
-        var photopicSum = 0.0
-        for index in photopic.indices {
-            let wavelength = (380.0 + Double(index) * 10) * 1e-9
-            let radiance = 1 / (pow(wavelength, 5) * (exp(0.014388 / (wavelength * temperature)) - 1))
-            melanopicSum += radiance * melanopic[index]
-            photopicSum += radiance * photopic[index]
-        }
-        return melanopicSum / photopicSum
     }
 }

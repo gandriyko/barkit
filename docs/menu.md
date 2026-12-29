@@ -17,7 +17,7 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | <img src="menu-icons/sun.max.fill.png" width="18" alt=""> | &nbsp;&nbsp;*displays* | Brightness of each display |
 | <img src="menu-icons/moon.png" width="18" alt=""> | **Night Shift** | One screen color by day and another after sunset, instead of f.lux. The title shows the temperature while Night Shift is on. See below |
 | | &nbsp;&nbsp;Day & Night | Turns the BarKit schedule on or off. Off by default; moving a slider turns it on |
-| <img src="menu-icons/sun.max.png" width="18" alt=""> | &nbsp;&nbsp;Daytime | Temperature from sunrise to sunset, with **Melanopic Light** below the slider. 6500 K by default |
+| <img src="menu-icons/sun.max.png" width="18" alt=""> | &nbsp;&nbsp;Daytime | Temperature from sunrise to sunset, in kelvin to the right of the slider. 6500 K by default |
 | <img src="menu-icons/moon.png" width="18" alt=""> | &nbsp;&nbsp;After Sunset | Temperature from sunset to sunrise. 3500 K by default |
 | <img src="menu-icons/sunset.png" width="18" alt=""> | &nbsp;&nbsp;Sunrise, Sunset | Today's times for your time zone |
 | <img src="menu-icons/cup.and.saucer.png" width="18" alt=""> | **Keep Mac Awake** | Shows the time left while a timed session runs |
@@ -53,5 +53,4 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
   - **Day & Night** turns off the macOS Night Shift schedule. Turning **Day & Night** off turns Night Shift off.
   - The schedule works only while BarKit runs. A change in Control Center stays until the next change of the schedule.
   - Quit f.lux when you use Night Shift: both change the screen colors, and the effects add up.
-- **Melanopic Light** shows how much the screen white stimulates the melanopsin cells of the eye, compared with unadjusted white. It is an estimate: BarKit compares two blackbody spectra at the same luminance with the CIE S 026 melanopic curve, the slider color and 6500 K. The value does not include brightness.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
