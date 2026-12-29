@@ -19,7 +19,7 @@ The app is built directly with `swiftc`, without an Xcode project build, and use
 | `./Scripts/install.sh` | Build, install to `/Applications` and launch |
 | `./Scripts/install.sh --no-launch` | Build and install without launching |
 | `INSTALL_DIR=~/Applications ./Scripts/install.sh` | Install to another folder |
-| `./Scripts/build.sh` | Build only, to `build/Release/BarKit.app` |
+| `./Scripts/build.sh` | Build only, to `build.noindex/Release/BarKit.app` |
 
 If you get a permission error writing to `/Applications`, run the install with `sudo` or use `INSTALL_DIR=~/Applications`.
 

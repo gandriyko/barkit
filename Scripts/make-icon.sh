@@ -7,7 +7,7 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 project_root="$(cd -- "$script_dir/.." && pwd)"
 source_svg="$project_root/BarKit/AppIcon.svg"
-work_dir="$project_root/build/icon"
+work_dir="$project_root/build.noindex/icon"
 iconset="$work_dir/BarKit.iconset"
 renderer="$work_dir/render-icon"
 

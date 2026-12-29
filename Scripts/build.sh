@@ -5,7 +5,7 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 project_root="$(cd -- "$script_dir/.." && pwd)"
 source_dir="$project_root/BarKit"
-build_root="$project_root/build"
+build_root="$project_root/build.noindex"
 output_dir="$build_root/Release"
 app_path="$output_dir/BarKit.app"
 project_cache_key="$(printf '%s' "$project_root" | shasum -a 256 | cut -c 1-12)"

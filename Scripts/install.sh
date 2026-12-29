@@ -7,7 +7,7 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
 project_root="$(cd -- "$script_dir/.." && pwd)"
-app_path="$project_root/build/Release/BarKit.app"
+app_path="$project_root/build.noindex/Release/BarKit.app"
 install_dir="${INSTALL_DIR:-/Applications}"
 installed_path="$install_dir/BarKit.app"
 launch=1
