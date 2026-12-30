@@ -123,6 +123,10 @@ enum ColorTemperature {
 final class DayNightSchedule {
     /// Minutes the color takes to change after sunset and after sunrise.
     static let fadeMinutes = 40.0
+    /// Seconds between checks that the screen still shows the schedule's color.
+    static let checkSeconds = 5.0
+    /// Seconds the check waits after a slider preview, so it does not undo the drag.
+    static let previewSeconds = 5.0
 
     var onChange: (() -> Void)?
 
@@ -131,6 +135,7 @@ final class DayNightSchedule {
     private let logger = Logger(subsystem: "com.barkit.app", category: "NightShift")
     private var timer: Timer?
     private var lastApplied: Double?
+    private var previewEnds = Date.distantPast
     private var wakeObservers: [NSObjectProtocol] = []
     private var wakeRetries: [DispatchWorkItem] = []
 
@@ -173,7 +178,7 @@ final class DayNightSchedule {
 
     func start() {
         guard isEnabled, timer == nil else { return }
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.applyNow(force: false) }
+        let timer = Timer(timeInterval: Self.checkSeconds, repeats: true) { [weak self] _ in self?.applyNow(force: false) }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         // corebrightnessd resets Night Shift when the Mac or the screens wake and when a monitor
@@ -218,6 +223,7 @@ final class DayNightSchedule {
 
     /// Shows a temperature while its slider is dragged. applyNow(force: true) returns to the schedule.
     func preview(_ temperature: Double) {
+        previewEnds = Date().addingTimeInterval(Self.previewSeconds)
         nightShift.apply(temperature: temperature, commit: false)
     }
 
@@ -243,17 +249,25 @@ final class DayNightSchedule {
         }
     }
 
-    /// Without force, a change made elsewhere (Control Center, System Settings) stays until the
-    /// schedule's temperature changes.
+    /// Without force, it sets the color only when the screen shows another one. A change made
+    /// elsewhere (Control Center, System Settings, another app) does not stay: while Day & Night
+    /// is on, BarKit owns Night Shift.
     func applyNow(force: Bool) {
         guard isEnabled else { return }
+        if !force, Date() < previewEnds { return }
         let target = targetTemperature().rounded()
-        if !force, let lastApplied, abs(lastApplied - target) < 1 { return }
+        let current = nightShift.read()
+        if !force, let lastApplied, abs(lastApplied - target) < 1, let current, Self.shows(current, target) { return }
         lastApplied = target
-        let before = nightShift.read().map { $0.isOn ? "\(Int($0.temperature.rounded())) K" : "off" } ?? "unreadable"
+        let before = current.map { $0.isOn ? "\(Int($0.temperature.rounded())) K" : "off" } ?? "unreadable"
         nightShift.apply(temperature: target)
         logger.notice("Night Shift schedule: \(Int(target)) K, was \(before, privacy: .public)")
         onChange?()
+    }
+
+    private static func shows(_ state: NightShiftState, _ temperature: Double) -> Bool {
+        if temperature >= NightShift.whiteTemperature { return !state.isOn }
+        return state.isOn && abs(state.temperature - temperature) < 20
     }
 }
 

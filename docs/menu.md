@@ -51,6 +51,7 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
   - The color changes over 40 minutes after sunrise and after sunset.
   - BarKit computes sunrise and sunset for the main city of your time zone, from `/usr/share/zoneinfo/zone.tab`. Far from that city, the times can differ by tens of minutes.
   - **Day & Night** turns off the macOS Night Shift schedule. Turning **Day & Night** off turns Night Shift off.
-  - The schedule works only while BarKit runs. A change in Control Center stays until the next change of the schedule.
+  - The schedule works only while BarKit runs. While **Day & Night** is on, BarKit owns Night Shift: within 5 seconds it undoes a change from Control Center, System Settings or another app. To turn Night Shift off, turn **Day & Night** off.
+  - BarKit sets the color again after the Mac or the screens wake and when a monitor comes back.
   - Quit f.lux when you use Night Shift: both change the screen colors, and the effects add up.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.
