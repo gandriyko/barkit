@@ -128,7 +128,8 @@ With **Dictation → Translate to English → Claude Code** chosen (**Off** by d
 - A translation adds 2–3 s. The preview panel shows the text as spoken.
 - When the translation fails or takes over 20 s, BarKit types the text as spoken, without the first word, and shows the problem in the menu.
 - The dictation key does not start a recording during a translation. A press of it stops the translation: BarKit types the text as spoken at once.
-- The first word must come out as written here. Whisper may spell "English" in Cyrillic inside Ukrainian or Russian speech, and with **Language → English** it writes "Англійською" in English: BarKit then types the text as it is, untranslated.
+- "Англійською" is the safer word in Ukrainian or Russian speech. After "English" Whisper may write the next words in Latin letters by their sound ("Per virka" for "перевірка"), and the translation of those is wrong.
+- The first word must come out as written here, or as "Англійської" or "Enlish", two forms Whisper also writes for them. Whisper may spell "English" in Cyrillic inside Ukrainian or Russian speech, and with **Language → English** it writes "Англійською" in English: BarKit then types the text as it is, untranslated.
 - The words name the language and are not "Переклади" or "Переведи": those also mean "move" ("Переведи задачу в статус QA").
 - The text is typed into the app that is frontmost when the translation arrives, so stay in it while you wait.
 - The words and the target language are constants in `BarKit/Vocabulary.swift`. A sentence that starts with one of the words is always taken as a request to translate.

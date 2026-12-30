@@ -96,7 +96,9 @@ struct Vocabulary {
     // ponytail: fixed words and a fixed target language. Move them to dictation.conf when someone needs others.
     // Regular expressions. The language and not "переклади" or "переведи": those also mean "move"
     // ("переведи задачу в статус QA").
-    static let translateWords = ["англійською", "english"]
+    // The forms Whisper wrote for a spoken "англійською" and "english": "Англійської" in 2 of 5 dictations,
+    // "enlish" once. No "англійська": a sentence about the language starts with it.
+    static let translateWords = ["англійсько[юї]", "eng?lish"]
 
     /// The text after a leading translate word; nil when the text doesn't start with one or nothing follows it.
     static func translateRequest(_ text: String) -> String? {
