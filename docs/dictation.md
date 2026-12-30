@@ -120,7 +120,7 @@ Kubernetes
 
 ## Translation (Claude Code)
 
-With **Dictation → Translate to English → Claude Code** chosen (**Off** by default), a dictation that starts with "Англійською" or "English" is typed in English: "Англійською, привіт, як справи" types "Hi, how are you". Any other dictation is typed as before.
+With **Dictation → Translate to English → Claude Code** chosen (**Off** by default), a dictation that starts with "Англійською" is typed in English: "Англійською, привіт, як справи" types "Hi, how are you". Any other dictation is typed as before.
 
 - It needs [Claude Code](https://claude.com/claude-code) installed and logged in. BarKit runs `claude -p` with the Haiku model and your login there, so translations count toward that account's limits.
 - The recognized text goes to Anthropic. The recording stays on this Mac (with a local model).
@@ -128,11 +128,11 @@ With **Dictation → Translate to English → Claude Code** chosen (**Off** by d
 - A translation adds 2–3 s. The preview panel shows the text as spoken.
 - When the translation fails or takes over 20 s, BarKit types the text as spoken, without the first word, and shows the problem in the menu.
 - The dictation key does not start a recording during a translation. A press of it stops the translation: BarKit types the text as spoken at once.
-- "Англійською" is the safer word in Ukrainian or Russian speech. After "English" Whisper may write the next words in Latin letters by their sound ("Per virka" for "перевірка"), and the translation of those is wrong.
-- The first word must come out as written here, or as "Англійської" or "Enlish", two forms Whisper also writes for them. Whisper may spell "English" in Cyrillic inside Ukrainian or Russian speech, and with **Language → English** it writes "Англійською" in English: BarKit then types the text as it is, untranslated.
-- The words name the language and are not "Переклади" or "Переведи": those also mean "move" ("Переведи задачу в статус QA").
+- The first word must come out as "Англійською" or "Англійської", a form Whisper also writes for it. With **Language → English** Whisper writes the word in English: BarKit then types the text as it is, untranslated.
+- "English" is not such a word: after it Whisper may write the Ukrainian speech in Latin letters by its sound ("Per virka" for "перевірка").
+- The word names the language and is not "Переклади" or "Переведи": those also mean "move" ("Переведи задачу в статус QA").
 - The text is typed into the app that is frontmost when the translation arrives, so stay in it while you wait.
-- The words and the target language are constants in `BarKit/Vocabulary.swift`. A sentence that starts with one of the words is always taken as a request to translate.
+- The word and the target language are constants in `BarKit/Vocabulary.swift`. A sentence that starts with the word is always taken as a request to translate.
 
 ## Troubleshooting
 
