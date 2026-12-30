@@ -93,16 +93,18 @@ final class NightShift {
         if !function(client, selector, 0) { logger.error("Failed to turn off the Night Shift schedule") }
     }
 
-    /// Shows a white point: 6500 K and above turns Night Shift off.
+    /// Shows a white point: 6500 K and above turns Night Shift off. It always sends the on or off
+    /// state again: after a wake corebrightnessd can turn Night Shift off while the status read
+    /// here still says on, or the read can fail.
     func apply(temperature: Double, commit: Bool = true) {
-        guard let state = read() else { return }
+        guard client != nil else { return }
         if temperature >= NightShift.whiteTemperature {
-            if state.isOn { setOn(false) }
+            setOn(false)
             return
         }
         let strength = (Self.leastWarmTemperature - temperature) / (Self.leastWarmTemperature - Self.warmestTemperature)
         setStrength(strength, commit: commit)
-        if !state.isOn { setOn(true) }
+        setOn(true)
     }
 }
 
@@ -129,7 +131,8 @@ final class DayNightSchedule {
     private let logger = Logger(subsystem: "com.barkit.app", category: "NightShift")
     private var timer: Timer?
     private var lastApplied: Double?
-    private var wakeObserver: NSObjectProtocol?
+    private var wakeObservers: [NSObjectProtocol] = []
+    private var wakeRetries: [DispatchWorkItem] = []
 
     init(nightShift: NightShift, defaults: UserDefaults = .standard) {
         self.nightShift = nightShift
@@ -173,18 +176,44 @@ final class DayNightSchedule {
         let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in self?.applyNow(force: false) }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in self?.applyNow(force: true) }
+        // corebrightnessd resets Night Shift when the Mac or the screens wake and when a monitor
+        // comes back, so the schedule sets the color again then.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            wakeObservers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                self?.reapplyAfterWake(note.name.rawValue)
+            })
+        }
+        wakeObservers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] note in self?.reapplyAfterWake(note.name.rawValue) })
         applyNow(force: true)
     }
 
     private func stop() {
         timer?.invalidate()
         timer = nil
-        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
-        wakeObserver = nil
+        for observer in wakeObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            NotificationCenter.default.removeObserver(observer)
+        }
+        wakeObservers = []
+        wakeRetries.forEach { $0.cancel() }
+        wakeRetries = []
         lastApplied = nil
+    }
+
+    /// Sets the color now and again a few seconds later: corebrightnessd and the monitor can
+    /// still be waking when the notification comes.
+    private func reapplyAfterWake(_ reason: String) {
+        logger.notice("Night Shift schedule: reapply after \(reason, privacy: .public)")
+        wakeRetries.forEach { $0.cancel() }
+        wakeRetries = [3.0, 10.0].map { delay in
+            let item = DispatchWorkItem { [weak self] in self?.applyNow(force: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+            return item
+        }
+        applyNow(force: true)
     }
 
     /// Shows a temperature while its slider is dragged. applyNow(force: true) returns to the schedule.
@@ -221,8 +250,9 @@ final class DayNightSchedule {
         let target = targetTemperature().rounded()
         if !force, let lastApplied, abs(lastApplied - target) < 1 { return }
         lastApplied = target
+        let before = nightShift.read().map { $0.isOn ? "\(Int($0.temperature.rounded())) K" : "off" } ?? "unreadable"
         nightShift.apply(temperature: target)
-        logger.notice("Night Shift schedule: \(Int(target)) K")
+        logger.notice("Night Shift schedule: \(Int(target)) K, was \(before, privacy: .public)")
         onChange?()
     }
 }
