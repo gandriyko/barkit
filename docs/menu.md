@@ -37,6 +37,13 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 | | &nbsp;&nbsp;Off During macOS Screen Sharing | While another Mac watches this one through macOS Screen Sharing (not other remote desktop apps), the dictation key does nothing here: the BarKit on that Mac dictates. On by default |
 | <img src="menu-icons/globe.png" width="18" alt=""> | **Switch Layout with Caps Lock** | Caps Lock switches to the next keyboard layout. See [Caps Lock layout switch](caps-lock.md) |
 | | &nbsp;&nbsp;Enabled | Turns the Caps Lock switch on or off |
+| <img src="menu-icons/computermouse.png" width="18" alt=""> | **Mouse** | A section for each connected mouse, with its own settings. See below |
+| | &nbsp;&nbsp;Disable Pointer Acceleration | The pointer moves in proportion to the mouse |
+| <img src="menu-icons/hare.png" width="18" alt=""> | &nbsp;&nbsp;Pointer Acceleration | 0–40. **Tracking Speed** while the acceleration is disabled |
+| <img src="menu-icons/cursorarrow.motionlines.png" width="18" alt=""> | &nbsp;&nbsp;Pointer Speed | 0–1 |
+| | &nbsp;&nbsp;Scrolling | **System Default**, Accelerated, By Lines or By Pixels, with the sliders of the mode, and **Reverse** for each direction. All off by default |
+| | &nbsp;&nbsp;Universal Back and Forward | The side buttons go back and forward in Safari, Finder and other apps that ignore them |
+| | &nbsp;&nbsp;Use System Settings | Forgets the settings of this mouse |
 | <img src="menu-icons/power.png" width="18" alt=""> | **Launch at Login** | Starts BarKit with your Mac |
 | <img src="menu-icons/rectangle.portrait.and.arrow.right.png" width="18" alt=""> | **Quit BarKit** | <kbd>⌘</kbd> <kbd>Q</kbd> |
 
@@ -54,4 +61,14 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
   - The schedule works only while BarKit runs. While **Day & Night** is on, BarKit owns Night Shift: within 5 seconds it undoes a change from Control Center, System Settings or another app. To turn Night Shift off, turn **Day & Night** off.
   - BarKit sets the color again after the Mac or the screens wake and when a monitor comes back.
   - Quit f.lux when you use Night Shift: both change the screen colors, and the effects add up.
+- **Mouse** has the same scales as [LinearMouse](https://github.com/linearmouse/linearmouse), so you can copy the values from it.
+  - BarKit remembers each mouse by its IDs and name, and sets its values again when it reconnects. It doesn't change a mouse without settings, or a trackpad.
+  - Two mice of the same model without serial numbers share settings. One mouse can have different names by cable and by Bluetooth: set it for both.
+  - The sliders have finer steps at small values.
+  - **Scrolling** and **Universal Back and Forward** need the Accessibility permission.
+  - **Scrolling → Accelerated** multiplies the macOS distance by Scrolling Acceleration (0–10) and adds Scrolling Speed (0–128). 1 and 0 are the macOS values. **By Lines** (0–10) and **By Pixels** (0–128) scroll the same distance on every wheel step. The modes change only vertical scrolling. 0 turns it off.
+  - BarKit has no Smoothed mode and no modifier key actions from LinearMouse.
+  - **Universal Back and Forward** turns the side buttons into swipes in Apple apps, ForkLift, Firefox and Opera. Other apps get the buttons as they are.
+  - The mouse gets the macOS values back when you quit BarKit.
+  - Quit LinearMouse when you use Mouse: both write the same values.
 - **Launch at Login** works most reliably when BarKit runs from `/Applications`.

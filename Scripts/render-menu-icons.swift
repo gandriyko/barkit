@@ -8,7 +8,7 @@ let names = [
     "moon", "sun.max", "sunset",
     "cup.and.saucer", "timer", "display", "laptopcomputer",
     "waveform.and.mic", "gearshape", "keyboard", "character.bubble", "cpu", "book", "translate",
-    "globe",
+    "globe", "computermouse", "hare", "cursorarrow.motionlines", "arrow.up.and.down",
     "power", "rectangle.portrait.and.arrow.right",
 ]
 let canvas: CGFloat = 40

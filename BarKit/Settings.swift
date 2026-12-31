@@ -15,6 +15,7 @@ final class Settings {
         static let dictationOffWhenShared = "dictationOffWhenShared"
         static let dictationTranslator = "dictationTranslator"
         static let capsLockSwitchesLayout = "capsLockSwitchesLayout"
+        static let mouseSettings = "mouseSettings"
     }
 
     private let defaults: UserDefaults
@@ -89,5 +90,14 @@ final class Settings {
     var capsLockSwitchesLayout: Bool {
         get { defaults.bool(forKey: Key.capsLockSwitchesLayout) }
         set { defaults.set(newValue, forKey: Key.capsLockSwitchesLayout) }
+    }
+
+    /// By MouseManager's key of the mouse. A mouse without an entry has the macOS values.
+    var mouseSettings: [String: MouseSettings] {
+        get {
+            defaults.data(forKey: Key.mouseSettings)
+                .flatMap { try? JSONDecoder().decode([String: MouseSettings].self, from: $0) } ?? [:]
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.mouseSettings) }
     }
 }

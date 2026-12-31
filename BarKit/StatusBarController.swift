@@ -17,6 +17,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let layoutSwitcher = CapsLockLayoutSwitcher(settings: Settings())
     private let layoutItem = NSMenuItem(title: "Switch Layout with Caps Lock", action: nil, keyEquivalent: "")
     private let layoutEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleLayoutSwitch), keyEquivalent: "")
+    private let mouseManager = MouseManager(settings: Settings())
+    private let mouseItem = NSMenuItem(title: "Mouse", action: nil, keyEquivalent: "")
+    private let mouseMenu = NSMenu(title: "Mouse")
     private let dictationPreview = DictationPreview()
     private let dictationItem = NSMenuItem(title: "Dictation", action: nil, keyEquivalent: "")
     private let dictationEnabledItem = NSMenuItem(title: "Enabled", action: #selector(toggleDictation), keyEquivalent: "")
@@ -310,6 +313,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         layoutMenu.addItem(layoutEnabledItem)
         updateLayoutItem()
 
+        mouseItem.submenu = mouseMenu
+        menu.addItem(mouseItem)
+        updateMouseMenu()
+
         menu.addItem(.separator())
 
         launchAtLoginItem.target = self
@@ -593,6 +600,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         systemSleepManager.refresh()
         updateDictationItem()
         updateLayoutItem()
+        mouseManager.apply()
+        updateMouseMenu()
         audioManager.refresh()
         displayManager.refresh()
     }
@@ -682,6 +691,166 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc private func toggleLayoutSwitch() {
         layoutSwitcher.isEnabled.toggle()
         updateLayoutItem()
+    }
+
+    // MARK: Mouse
+
+    /// A section for each connected mouse.
+    private func updateMouseMenu() {
+        let needsAccessibility = mouseManager.needsAccessibility
+        mouseItem.title = needsAccessibility ? "Mouse — Allow Accessibility" : "Mouse"
+        mouseItem.image = needsAccessibility
+            ? Self.symbol("exclamationmark.triangle.fill", "Permission missing")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.black, .systemYellow]))
+            : Self.symbol("computermouse", "Mouse")
+
+        mouseMenu.removeAllItems()
+        if needsAccessibility {
+            let item = NSMenuItem(title: "Open Accessibility Settings…", action: #selector(openPermissionSettings), keyEquivalent: "")
+            item.target = self
+            item.representedObject = "Accessibility"
+            item.image = Self.symbol("gearshape", item.title)
+            mouseMenu.addItem(item)
+            mouseMenu.addItem(.separator())
+        }
+        let mice = mouseManager.mice
+        if mice.isEmpty {
+            mouseMenu.addItem(NSMenuItem(title: "No Mouse Connected", action: nil, keyEquivalent: ""))
+        }
+        for (index, mouse) in mice.enumerated() {
+            if index > 0 { mouseMenu.addItem(.separator()) }
+            let nameItem = NSMenuItem(title: mouse.name, action: nil, keyEquivalent: "")
+            nameItem.image = Self.symbol("computermouse", mouse.name)
+            mouseMenu.addItem(nameItem)
+
+            let disableItem = addMouseItem("Disable Pointer Acceleration", #selector(toggleMouseAcceleration), mouse)
+            disableItem.state = mouse.disablesAcceleration ? .on : .off
+            if mouse.disablesAcceleration {
+                addMouseSlider("Tracking Speed", icon: "hare", mouse, mouse.acceleration, maximum: 40) { $0.acceleration = $1 }
+            } else {
+                addMouseSlider("Pointer Acceleration", icon: "hare", mouse, mouse.acceleration, maximum: 40) { $0.acceleration = $1 }
+                addMouseSlider("Pointer Speed", icon: "cursorarrow.motionlines", mouse, mouse.speed, maximum: 1, decimals: 2) { $0.speed = $1 }
+            }
+
+            addScrollItem(for: mouse)
+
+            let backItem = addMouseItem("Universal Back and Forward", #selector(toggleMouseBackForward), mouse)
+            backItem.state = mouse.universalBackForward ? .on : .off
+            backItem.toolTip = "The side buttons send a swipe to apps that ignore them, such as Safari and Finder"
+            addMouseItem("Use System Settings", #selector(resetMouse), mouse).toolTip = "Forgets the settings of this mouse"
+        }
+    }
+
+    @discardableResult
+    private func addMouseItem(_ title: String, _ action: Selector, _ mouse: MouseManager.Mouse) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = mouse.key
+        mouseMenu.addItem(item)
+        return item
+    }
+
+    /// The Scrolling submenu: a mode, its sliders and the direction. Off means that all of it is as in macOS.
+    private func addScrollItem(for mouse: MouseManager.Mouse) {
+        let scroll = mouse.scroll
+        let scrollMenu = NSMenu(title: "Scrolling")
+        let scrollItem = NSMenuItem(title: "Scrolling", action: nil, keyEquivalent: "")
+        scrollItem.submenu = scrollMenu
+        scrollItem.state = scroll.isActive ? .on : .off
+        mouseMenu.addItem(scrollItem)
+
+        let titles: [ScrollSettings.Mode: String] = [
+            .system: "System Default", .accelerated: "Accelerated", .lines: "By Lines", .pixels: "By Pixels",
+        ]
+        for mode in ScrollSettings.Mode.allCases {
+            addScrollChange(titles[mode] ?? "", isOn: scroll.mode == mode, to: scrollMenu, mouse) { $0.mode = mode }
+        }
+        switch scroll.mode {
+        case .system: break
+        case .accelerated:
+            scrollMenu.addItem(.separator())
+            addMouseSlider("Scrolling Acceleration", icon: "hare", mouse, scroll.acceleration, maximum: 10, to: scrollMenu) { $0.scroll.acceleration = $1 }
+            addMouseSlider("Scrolling Speed", icon: "arrow.up.and.down", mouse, scroll.speed, maximum: 128, to: scrollMenu) { $0.scroll.speed = $1 }
+        case .lines:
+            scrollMenu.addItem(.separator())
+            addMouseSlider("Lines", icon: "arrow.up.and.down", mouse, scroll.lines, maximum: 10, decimals: 0, to: scrollMenu) { $0.scroll.lines = $1 }
+        case .pixels:
+            scrollMenu.addItem(.separator())
+            addMouseSlider("Pixels", icon: "arrow.up.and.down", mouse, scroll.pixels, maximum: 128, to: scrollMenu) { $0.scroll.pixels = $1 }
+        }
+        scrollMenu.addItem(.separator())
+        addScrollChange("Reverse Vertical Scrolling", isOn: scroll.reversesVertical, to: scrollMenu, mouse) { $0.reversesVertical.toggle() }
+        addScrollChange("Reverse Horizontal Scrolling", isOn: scroll.reversesHorizontal, to: scrollMenu, mouse) { $0.reversesHorizontal.toggle() }
+    }
+
+    private func addScrollChange(
+        _ title: String, isOn: Bool, to menu: NSMenu, _ mouse: MouseManager.Mouse, change: @escaping (inout ScrollSettings) -> Void
+    ) {
+        let item = NSMenuItem(title: title, action: #selector(changeScroll), keyEquivalent: "")
+        item.target = self
+        item.state = isOn ? .on : .off
+        item.representedObject = { [weak self] in
+            guard let self else { return }
+            self.mouseManager.change(mouse.key) { change(&$0.scroll) }
+            if self.mouseManager.needsAccessibility { self.mouseManager.askForAccessibility() }
+        } as () -> Void
+        menu.addItem(item)
+    }
+
+    @objc private func changeScroll(_ sender: NSMenuItem) {
+        (sender.representedObject as? () -> Void)?()
+        updateMouseMenu()
+    }
+
+    private func addMouseSlider(
+        _ title: String, icon: String, _ mouse: MouseManager.Mouse, _ value: Double, maximum: Double,
+        decimals: Int = 1, to menu: NSMenu? = nil,
+        set: @escaping (inout MouseSettings, Double) -> Void
+    ) {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 270, height: 58))
+        let label = NSTextField(labelWithString: title)
+        label.frame = NSRect(x: 14, y: 34, width: 242, height: 18)
+        view.addSubview(label)
+
+        let iconView = NSImageView(frame: NSRect(x: 14, y: 8, width: 16, height: 16))
+        iconView.image = NSImage(systemSymbolName: icon, accessibilityDescription: title)
+        iconView.contentTintColor = .secondaryLabelColor
+        view.addSubview(iconView)
+
+        let slider = MouseSlider(value: 0, minValue: 0, maxValue: 1, target: self, action: #selector(changeMouse(_:)))
+        slider.maximum = maximum
+        slider.decimals = decimals
+        slider.setting = value
+        slider.toolTip = "0–\(Int(maximum))"
+        slider.onChange = { [weak self] value in self?.mouseManager.change(mouse.key) { set(&$0, value) } }
+        slider.place(in: view)
+
+        let item = NSMenuItem()
+        item.view = view
+        (menu ?? mouseMenu).addItem(item)
+    }
+
+    @objc private func changeMouse(_ sender: MouseSlider) {
+        sender.updateLabel()
+        sender.onChange?(sender.setting)
+    }
+
+    @objc private func toggleMouseAcceleration(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        mouseManager.change(key) { $0.disablesAcceleration = sender.state == .off }
+    }
+
+    @objc private func toggleMouseBackForward(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        mouseManager.change(key) { $0.universalBackForward = sender.state == .off }
+        if mouseManager.needsAccessibility { mouseManager.askForAccessibility() }
+        updateMouseMenu()
+    }
+
+    @objc private func resetMouse(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        mouseManager.useSystemSettings(key)
+        updateMouseMenu()
     }
 
     @objc private func openPermissionSettings(_ sender: NSMenuItem) {
@@ -961,6 +1130,40 @@ private final class ColorTemperatureSlider: NSSlider {
 
     func updateLabels() {
         temperatureLabel.stringValue = "\(Int(temperature)) K"
+    }
+}
+
+/// A setting from 0 to `maximum`, with the value to the right. The knob goes with the square root of the
+/// value: the useful values are small, so they get most of the slider.
+private final class MouseSlider: NSSlider {
+    var maximum = 1.0
+    var decimals = 1
+    var onChange: ((Double) -> Void)?
+    private let valueLabel = NSTextField(labelWithString: "")
+
+    /// Rounded to what the label shows.
+    var setting: Double {
+        get {
+            let scale = pow(10, Double(decimals))
+            return (doubleValue * doubleValue * maximum * scale).rounded() / scale
+        }
+        set { doubleValue = (newValue / maximum).squareRoot() }
+    }
+
+    func place(in view: NSView) {
+        isContinuous = true
+        frame = NSRect(x: 38, y: 1, width: 180, height: 28)
+        valueLabel.frame = NSRect(x: 220, y: 7, width: 36, height: 16)
+        valueLabel.alignment = .right
+        valueLabel.textColor = .secondaryLabelColor
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        view.addSubview(self)
+        view.addSubview(valueLabel)
+        updateLabel()
+    }
+
+    func updateLabel() {
+        valueLabel.stringValue = String(format: "%.\(decimals)f", locale: .current, setting)
     }
 }
 
