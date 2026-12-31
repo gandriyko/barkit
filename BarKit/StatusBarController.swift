@@ -608,8 +608,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     private func updateKeepAwakeMenu() {
         let isActive = keepAwakeManager.isActive
-        keepAwakeItem.state = isActive ? .on : .off
-        keepAwakeEnabledItem.state = keepAwakeItem.state
+        keepAwakeEnabledItem.state = isActive ? .on : .off
+        updateKeepAwakeCheckmark()
         for item in keepAwakeTimedItems {
             item.state = isActive && keepAwakeManager.selectedDuration == TimeInterval(item.tag) ? .on : .off
         }
@@ -623,9 +623,16 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    /// Keep Display On doesn't count: it does nothing until Keep Mac Awake is on.
+    private func updateKeepAwakeCheckmark() {
+        let isOn = keepAwakeManager.isActive || systemSleepManager.isSleepDisabled == true
+        keepAwakeItem.state = isOn ? .on : .off
+    }
+
     private func updatePreventSleepItem() {
         let isOn = systemSleepManager.isSleepDisabled
         preventSleepItem.state = isOn == true ? .on : .off
+        updateKeepAwakeCheckmark()
         preventSleepItem.isEnabled = isOn != nil && !systemSleepManager.isChanging
         if isOn == true, !KeepAwakeManager.isOnPower {
             preventSleepItem.title = "Prevent System Sleep on AC — Active on Battery"
@@ -714,6 +721,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             mouseMenu.addItem(.separator())
         }
         let mice = mouseManager.mice
+        let hasCheckmark = mice.contains { $0.disablesAcceleration || $0.scroll.isActive || $0.universalBackForward }
+        mouseItem.state = hasCheckmark ? .on : .off
         if mice.isEmpty {
             mouseMenu.addItem(NSMenuItem(title: "No Mouse Connected", action: nil, keyEquivalent: ""))
         }
@@ -970,6 +979,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     // MARK: Night Shift
 
     private func updateNightShiftTitle() {
+        nightShiftItem.state = dayNight.isEnabled ? .on : .off
         guard let state = nightShift.read(), state.isOn else {
             nightShiftItem.title = "Night Shift"
             return

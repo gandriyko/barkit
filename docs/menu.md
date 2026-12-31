@@ -6,6 +6,8 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
 
 ## Menu at a glance
 
+A checkmark next to an item with a submenu means that something in the submenu is on.
+
 | | Item | What it does |
 |:-:|---|---|
 | <img src="menu-icons/pin.png" width="18" alt=""> | **Pin Microphone** | Keeps the chosen microphone as the system default |
