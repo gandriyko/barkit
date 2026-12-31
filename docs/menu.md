@@ -65,7 +65,7 @@ Click the <img src="menu-icons/barkit.png" width="18" alt=""> BarKit icon in the
   - BarKit remembers each mouse by its IDs and name, and sets its values again when it reconnects. It doesn't change a mouse without settings, or a trackpad.
   - Two mice of the same model without serial numbers share settings. One mouse can have different names by cable and by Bluetooth: set it for both.
   - The sliders have finer steps at small values.
-  - **Scrolling** and **Universal Back and Forward** need the Accessibility permission.
+  - **Scrolling** and **Universal Back and Forward** need the Accessibility permission. To keep it across rebuilds, see [Signing](development.md#signing).
   - **Scrolling → Accelerated** multiplies the macOS distance by Scrolling Acceleration (0–10) and adds Scrolling Speed (0–128). 1 and 0 are the macOS values. **By Lines** (0–10) and **By Pixels** (0–128) scroll the same distance on every wheel step. The modes change only vertical scrolling. 0 turns it off.
   - BarKit has no Smoothed mode and no modifier key actions from LinearMouse.
   - **Universal Back and Forward** turns the side buttons into swipes in Apple apps, ForkLift, Firefox and Opera. Other apps get the buttons as they are.

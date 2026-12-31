@@ -46,6 +46,8 @@ git clone https://github.com/gandriyko/barkit.git && cd barkit
 
 This builds BarKit, quits any running copy, installs it to `/Applications/BarKit.app` and launches it. Dictation also needs whisper.cpp and two models: see [Dictation setup](docs/dictation.md#setup).
 
+If you use Dictation or the mouse features that need a permission, create a signing certificate first. Otherwise macOS resets the permissions on every rebuild: see [Signing](docs/development.md#signing).
+
 ## Documentation
 
 | Page | Contents |
@@ -53,4 +55,4 @@ This builds BarKit, quits any running copy, installs it to `/Applications/BarKit
 | [Menu](docs/menu.md) | Every menu item and what it does |
 | [Dictation](docs/dictation.md) | Usage, setup, languages, models, troubleshooting |
 | [Caps Lock layout switch](docs/caps-lock.md) | How the switch works and its two methods |
-| [Development](docs/development.md) | Project layout, build and install options, icons |
+| [Development](docs/development.md) | Project layout, build and install options, signing, icons |

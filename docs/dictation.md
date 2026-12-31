@@ -66,16 +66,10 @@ Every step is safe to run again: it skips what is already in place.
 
 An agent can't click through these macOS dialogs. Ask the user to:
 
-1. Create a signing certificate once (no Apple ID needed). It keeps the permissions below across rebuilds:
-   1. Open Keychain Access. In the menu bar, choose **Keychain Access → Certificate Assistant → Create a Certificate…**
-   2. Keep the suggested Name (the account name), keep Identity Type **Self Signed Root**, set Certificate Type **Code Signing**.
-   3. Click **Create**, then **Continue**, then **Done**.
-   4. Rebuild: `./Scripts/install.sh`
+1. Create a signing certificate once and rebuild: see [Signing](development.md#signing). It keeps the permissions below across rebuilds.
 2. Open the BarKit menu and choose **Dictation (F5) → Enabled**.
 3. Allow microphone access in the dialog.
 4. Turn BarKit on in **System Settings → Privacy & Security → Accessibility**. BarKit needs it to type the text. Without it, BarKit copies the text to the clipboard instead.
-
-To check the certificate from a terminal: `security find-identity -p codesigning` lists it (the `CSSMERR_TP_NOT_TRUSTED` note is expected and harmless). `Scripts/build.sh` signs with the certificate named after the account (`$USER`) and prints a warning when it is missing. Set `BARKIT_SIGN_IDENTITY` to use another name. Without the certificate the build is signed ad-hoc, its signature changes on every build, and macOS resets both permissions.
 
 ## Language and model
 
